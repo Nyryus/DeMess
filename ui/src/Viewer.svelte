@@ -1,0 +1,97 @@
+<script lang="ts">
+  import { api, photoUrl, type Photo } from "./api";
+  import { fmtDay, fmtSize, fmtTime } from "./format";
+  import { store } from "./store.svelte";
+
+  let { photos, index = $bindable(), onclose }: { photos: Photo[]; index: number; onclose: () => void } = $props();
+
+  const p = $derived(photos[index]);
+  const url = (q: Photo) => photoUrl("preview", "lib", q.id, q.hash);
+  let failed = $state("");
+  let dialog: HTMLDialogElement;
+  $effect(() => dialog.showModal());
+
+  const sources: Record<string, string> = {
+    exif: "dai dati della foto",
+    video: "dai dati del video",
+    takeout: "da Google Takeout",
+    file_name: "dal nome del file",
+    file_time: "data del file, può essere sbagliata",
+  };
+  const go = (d: number) => (index = Math.max(0, Math.min(photos.length - 1, index + d)));
+  function key(e: KeyboardEvent) {
+    const step: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, PageDown: 1, PageUp: -1, Home: -1e9, End: 1e9 };
+    if (step[e.key]) {
+      go(step[e.key]);
+      e.preventDefault();
+    }
+  }
+</script>
+
+<dialog bind:this={dialog} {onclose} onkeydown={key} aria-label={p.name}>
+  <div class="stage">
+    {#if p.meta.cloud_only || failed === p.hash}
+      <p class="dim">Anteprima non disponibile. {p.meta.kind === "video" ? "Apri il video da Esplora file." : ""}</p>
+    {:else}
+      <!-- La miniatura, già pronta, riempie l'attesa dell'anteprima. -->
+      <div class="frame" style:background-image={`url("${photoUrl("thumb", "lib", p.id, p.hash)}")`}>
+        {#key p.id}<img src={url(p)} alt={p.name} onerror={() => (failed = p.hash)} />{/key}
+      </div>
+    {/if}
+    {#each [index + 1, index - 1] as n (n)}
+      {#if photos[n] && !photos[n].meta.cloud_only}<link rel="preload" as="image" href={url(photos[n])} />{/if}
+    {/each}
+    <button class="nav prev" aria-label="Precedente" disabled={index === 0} onclick={() => go(-1)}>‹</button>
+    <button class="nav next" aria-label="Successiva" disabled={index === photos.length - 1} onclick={() => go(1)}>›</button>
+  </div>
+  <aside>
+    <div class="bar">
+      <span class="dim num">{index + 1} di {photos.length}</span>
+      <button class="plain" onclick={() => dialog.close()}>Chiudi</button>
+    </div>
+    <h2>{p.name}</h2>
+    <dl>
+      <dt>Data</dt>
+      <dd>
+        {#if p.meta.taken != null}
+          {fmtDay(p.meta.taken)}{p.meta.exact_time ? `, ${fmtTime(p.meta.taken)}` : ""}
+          <span class="dim">{sources[p.meta.date_source ?? ""] ?? ""}</span>
+          {#if p.meta.conflicting_date != null}
+            <span class="warn">Il nome del file dice {fmtDay(p.meta.conflicting_date)}</span>
+          {/if}
+        {:else}Sconosciuta{/if}
+      </dd>
+      {#if p.meta.lat != null && p.meta.lon != null}
+        <dt>Luogo</dt>
+        <dd>{p.meta.place ?? ""}<span class="dim num">{p.meta.lat.toFixed(4)}, {p.meta.lon.toFixed(4)}</span></dd>
+      {/if}
+      {#if p.meta.camera}<dt>Scattata con</dt><dd>{p.meta.camera}</dd>{/if}
+      <dt>File</dt>
+      <dd>{p.meta.width ? `${p.meta.width} × ${p.meta.height}, ` : ""}{fmtSize(p.size)}</dd>
+      {#if p.meta.keywords.length}<dt>Parole chiave</dt><dd>{p.meta.keywords.join(", ")}</dd>{/if}
+      <dt>Album</dt>
+      <dd>{p.album || "Da ordinare"}</dd>
+    </dl>
+    <button onclick={() => api.reveal(p.rel).catch((e) => store.notify(String(e), { error: true }))}>Mostra in Esplora file</button>
+  </aside>
+</dialog>
+
+<style>
+  dialog { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--ink); }
+  dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr) 290px; }
+  .stage { position: relative; background: #0c0e0d; display: grid; place-items: center; min-height: 0; height: 100vh; }
+  .frame { width: 100%; height: 100%; background: center / contain no-repeat; min-height: 0; }
+  img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .nav { position: absolute; top: 50%; translate: 0 -50%; width: 44px; height: 64px; font-size: 30px; line-height: 1; padding: 0; background: #0008; color: #fff; border-color: transparent; }
+  .nav:disabled { opacity: 0; }
+  .prev { left: 10px; }
+  .next { right: 10px; }
+  aside { background: var(--panel); border-left: 1px solid var(--line); padding: 12px 16px; overflow: auto; }
+  .bar { display: flex; justify-content: space-between; align-items: center; }
+  h2 { font-size: 15px; margin: 14px 0; overflow-wrap: anywhere; }
+  dl { margin: 0 0 20px; }
+  dt { color: var(--dim); font-size: 13px; }
+  dd { margin: 0 0 12px; overflow-wrap: anywhere; }
+  dd span { display: block; font-size: 13px; }
+  .warn { color: var(--bad); }
+</style>
