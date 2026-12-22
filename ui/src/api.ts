@@ -90,6 +90,36 @@ export interface Progress {
   done: number;
   total: number;
 }
+/** Uno scatto: la foto e i file che la seguono, come RAW e video della Live Photo. */
+export interface Shot {
+  file: Photo;
+  others: Photo[];
+  notes: string[];
+}
+export interface SimilarSet {
+  kind: "copies" | "similar";
+  shots: Shot[];
+  best: number;
+}
+export interface Unmess {
+  sets: SimilarSet[];
+  compared: number;
+  undated: number;
+  unreadable: number;
+  cancelled: boolean;
+}
+export interface UnmessOptions {
+  minutes: number;
+  level: "strict" | "normal" | "wide";
+  undated: boolean;
+}
+export interface DiscardReport {
+  batch: number | null;
+  discarded: number;
+  bytes: number;
+  errors: string[];
+  cancelled: boolean;
+}
 export type Mode = "copy" | "move";
 
 export const api = {
@@ -104,6 +134,8 @@ export const api = {
     invoke<ApplyReport>("apply_plan", { chosen, mode }),
   discard: () => invoke<void>("discard_plan"),
   move: (ids: number[], album: string) => invoke<ApplyReport>("move_to_album", { ids, album }),
+  unmess: (ids: number[], options: UnmessOptions) => invoke<Unmess>("unmess", { ids, options }),
+  trash: (ids: number[]) => invoke<DiscardReport>("discard", { ids }),
   createAlbum: (name: string) => invoke<string>("create_album", { name }),
   renameAlbum: (from: string, to: string) => invoke<void>("rename_album", { from, to }),
   history: () => invoke<HistoryEntry[]>("history"),
@@ -113,6 +145,6 @@ export const api = {
 };
 
 /** Indirizzo di una miniatura o anteprima. L'impronta evita di riusare immagini vecchie. */
-export function photoUrl(size: "thumb" | "preview", origin: "lib" | "plan", id: number, hash: string) {
+export function photoUrl(size: "thumb" | "preview" | "full", origin: "lib" | "plan", id: number, hash: string) {
   return `${convertFileSrc("", "photo")}${size}/${origin}/${id}?${hash}`;
 }

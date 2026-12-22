@@ -1,10 +1,10 @@
 //! Copia, sposta, rinomina e annulla. Ogni operazione è scritta nel registro prima di toccare i file.
 
 use crate::fsx;
-use crate::library::{mtime_ms, Library};
+use crate::library::{examine, mtime_ms, Found, Library};
 use crate::meta::{self, Meta};
 use crate::plan::{sidecar_names, Plan};
-use crate::Task;
+use crate::{trash, Task};
 use anyhow::{bail, Context, Result};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -308,6 +308,123 @@ fn mark_done(lib: &Library, done: &[(i64, Option<String>)]) -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, Default, Serialize)]
+pub struct DiscardReport {
+    pub batch: Option<i64>,
+    /// Foto e video finiti nel Cestino, senza contare i file che li accompagnano.
+    pub discarded: usize,
+    pub bytes: u64,
+    pub errors: Vec<String>,
+    pub cancelled: bool,
+}
+
+/// Mette foto della libreria nel Cestino di sistema, con i file che le accompagnano.
+pub fn discard(lib: &Library, ids: &[i64], task: &Task) -> Result<DiscardReport> {
+    let mut report = DiscardReport::default();
+    let ids: HashSet<i64> = ids.iter().copied().collect();
+    let stem = |p: &Path| (p.parent().map(Path::to_path_buf), p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase());
+    // Un XMP condiviso da JPG e RAW resta finché resta uno dei due.
+    let staying: HashSet<_> =
+        lib.list(None).iter().filter(|f| !ids.contains(&f.id)).map(|f| stem(&lib.abs(&f.rel))).collect();
+    let mut sidecars: HashMap<PathBuf, Vec<String>> = HashMap::new();
+    let mut claimed: HashSet<PathBuf> = HashSet::new();
+    let mut files: Vec<(PathBuf, Option<(i64, u64)>)> = vec![];
+    for f in ids.iter().filter_map(|id| lib.get(*id)) {
+        let path = lib.abs(&f.rel);
+        // La scelta vale per la foto che si è vista, non per quello che c'è adesso con lo stesso nome.
+        match fs::metadata(&path) {
+            Ok(m) if (m.len(), mtime_ms(&m)) == (f.size, f.mtime) => {}
+            Ok(_) => {
+                report.errors.push(format!("{}: è cambiata nel frattempo, resta dov'è", f.rel));
+                continue;
+            }
+            Err(e) => {
+                report.errors.push(format!("{}: {e}", f.rel));
+                continue;
+            }
+        }
+        let dir = path.parent().unwrap_or(&lib.root).to_path_buf();
+        let near = sidecars.entry(dir.clone()).or_insert_with(|| sidecar_names(&dir));
+        let shared = staying.contains(&stem(&path));
+        let own = format!("{}.", f.name.to_lowercase());
+        for c in meta::companions(&path, near) {
+            let exclusive = c.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with(&own));
+            if (exclusive || !shared) && claimed.insert(c.clone()) {
+                files.push((c, None));
+            }
+        }
+        files.push((path, Some((f.id, f.size))));
+    }
+    if files.is_empty() {
+        return Ok(report);
+    }
+    files.sort();
+    let n = files.iter().filter(|f| f.1.is_some()).count();
+    let label = if n == 1 { "Spostata 1 foto nel Cestino".to_string() } else { format!("Spostate {n} foto nel Cestino") };
+    let (batch, ops) = {
+        let mut db = lib.db.lock().unwrap();
+        let tx = db.transaction()?;
+        tx.execute("INSERT INTO batches(at, label) VALUES(?1, ?2)", params![chrono::Utc::now().timestamp(), label])?;
+        let batch = tx.last_insert_rowid();
+        let mut ops = vec![];
+        for (path, _) in &files {
+            tx.prepare_cached("INSERT INTO ops(batch, kind, src, dst) VALUES(?1, 'trash', ?2, '')")?
+                .execute(params![batch, text(path)?])?;
+            ops.push(tx.last_insert_rowid());
+        }
+        tx.commit()?;
+        (batch, ops)
+    };
+    let total = files.len() as u64;
+    let mut any = false;
+    for (c, chunk) in files.chunks(40).enumerate() {
+        if task.cancelled() {
+            report.cancelled = true;
+            break;
+        }
+        let paths: Vec<PathBuf> = chunk.iter().map(|f| f.0.clone()).collect();
+        let mut gone = vec![];
+        let results = trash::send(&paths);
+        {
+            let mut db = lib.db.lock().unwrap();
+            let tx = db.transaction()?;
+            for (i, ((path, photo), r)) in chunk.iter().zip(results).enumerate() {
+                match r {
+                    Ok(place) => {
+                        any = true;
+                        let place = place.map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+                        tx.prepare_cached("UPDATE ops SET done=1, dst=?2 WHERE id=?1")?.execute(params![ops[c * 40 + i], place])?;
+                        if let Some((id, size)) = photo {
+                            report.discarded += 1;
+                            report.bytes += size;
+                            gone.push(*id);
+                        }
+                    }
+                    Err(e) => report.errors.push(format!("{}: {e}", path.display())),
+                }
+            }
+            tx.commit()?;
+        }
+        lib.forget(&gone)?;
+        task.progress("trash", ((c + 1) * 40).min(files.len()) as u64, total);
+    }
+    let db = lib.db.lock().unwrap();
+    if any {
+        report.batch = Some(batch);
+        if report.discarded != n {
+            let label = match report.discarded {
+                1 => "Spostata 1 foto nel Cestino".to_string(),
+                d => format!("Spostate {d} foto nel Cestino"),
+            };
+            db.execute("UPDATE batches SET label=?2 WHERE id=?1", params![batch, label])?;
+        }
+    } else {
+        db.execute("DELETE FROM ops WHERE batch=?1", [batch])?;
+        db.execute("DELETE FROM batches WHERE id=?1", [batch])?;
+    }
+    Ok(report)
+}
+
 pub fn create_album(lib: &Library, album: &str) -> Result<String> {
     fsx::check_album_name(album)?;
     let album = existing_case(lib, album);
@@ -408,7 +525,7 @@ pub fn undo(lib: &Library, batch: i64, task: &Task) -> Result<UndoReport> {
         Some(p.strip_prefix(&lib.root).ok()?.iter().map(|c| c.to_string_lossy()).collect::<Vec<_>>().join("/"))
     };
     let by_rel: HashMap<String, i64> = lib.list(None).into_iter().map(|f| (f.rel, f.id)).collect();
-    let (mut moved, mut gone) = (vec![], vec![]);
+    let (mut moved, mut gone, mut back) = (vec![], vec![], vec![]);
     let total = ops.len() as u64;
     for (i, (kind, src, dst, hash)) in ops.into_iter().enumerate() {
         let (s, d) = (PathBuf::from(&src), PathBuf::from(&dst));
@@ -451,6 +568,25 @@ pub fn undo(lib: &Library, batch: i64, task: &Task) -> Result<UndoReport> {
                     gone.extend(rel(&d).and_then(|r| by_rel.get(&r)));
                 }
             }
+            "trash" => {
+                if s.exists() {
+                    // Mai arrivato nel Cestino, oppure già ripristinato a mano.
+                    if !dst.is_empty() && d.exists() {
+                        report.skipped.push(format!("{}: c'è già un file con questo nome, l'altro resta nel Cestino", s.display()));
+                    }
+                } else if dst.is_empty() {
+                    report.skipped.push(format!("{}: ripristinalo dal Cestino di Windows", s.display()));
+                } else if !d.exists() {
+                    report.skipped.push(format!("{}: non è più nel Cestino", s.display()));
+                } else if let Err(e) = trash::restore(&d, &s) {
+                    report.skipped.push(format!("{}: {e}", s.display()));
+                } else {
+                    report.restored += 1;
+                    if meta::kind_of(&s).is_some() {
+                        back.push(s);
+                    }
+                }
+            }
             "mkdir" => {
                 // Fallisce, giustamente, se la cartella contiene ancora qualcosa.
                 if fs::remove_dir(&d).is_ok() {
@@ -473,6 +609,23 @@ pub fn undo(lib: &Library, batch: i64, task: &Task) -> Result<UndoReport> {
     }
     lib.relocate(&moved)?;
     lib.forget(&gone)?;
+    // I metadati si rileggono alla fine, quando sono tornati anche XMP e JSON.
+    let mut sidecars: HashMap<PathBuf, Vec<String>> = HashMap::new();
+    for d in back.iter().filter_map(|p| p.parent()) {
+        sidecars.entry(d.into()).or_insert_with(|| sidecar_names(d));
+    }
+    let mut recs = vec![];
+    for path in back {
+        let Some(r) = rel(&path) else { continue };
+        let read = fs::metadata(&path).and_then(|md| {
+            let f = Found { path, md };
+            examine(&f, &sidecars).map(|(m, hash)| (f, m, hash))
+        });
+        if let Ok((f, m, hash)) = read {
+            recs.push((r, f.md.len(), mtime_ms(&f.md), hash, m));
+        }
+    }
+    lib.store(recs)?;
     lib.db.lock().unwrap().execute("UPDATE batches SET undone=1 WHERE id=?1", [batch])?;
     Ok(report)
 }

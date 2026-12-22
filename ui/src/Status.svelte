@@ -10,6 +10,9 @@
     group: "Preparo le proposte",
     copy: "Copio e verifico",
     move: "Sposto",
+    compare: "Confronto le foto",
+    quality: "Cerco la più riuscita",
+    trash: "Sposto nel Cestino",
     undo: "Annullo",
   };
   const p = $derived(store.progress);
@@ -19,7 +22,7 @@
   });
 </script>
 
-<div class={["stack", { raised: store.view === "plan" }]} aria-live="polite">
+<div class={["stack", { raised: store.view === "plan" || store.view === "unmess" }]} aria-live="polite">
   {#if store.toast}
     <div class={["card", { error: store.toast.error }]}>
       <div class="line">

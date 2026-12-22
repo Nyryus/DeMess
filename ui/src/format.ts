@@ -11,6 +11,8 @@ export const fmtMonth = (ts: number) => {
   const s = month.format(d(ts));
   return s[0].toUpperCase() + s.slice(1);
 };
+const seconds = opts({ hour: "2-digit", minute: "2-digit", second: "2-digit" });
+export const fmtSeconds = (ts: number) => seconds.format(d(ts));
 export const fmtTime = (ts: number) => time.format(d(ts));
 /** Per gli istanti veri, come quelli della cronologia. */
 export const fmtMoment = (ts: number) => local.format(d(ts));

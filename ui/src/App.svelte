@@ -10,6 +10,7 @@
   import Sidebar from "./Sidebar.svelte";
   import Status from "./Status.svelte";
   import { store } from "./store.svelte";
+  import UnmessView from "./UnmessView.svelte";
   import Welcome from "./Welcome.svelte";
 
   let dragging = $state(false);
@@ -29,7 +30,7 @@
           const paths = e.payload.paths;
           if (!paths.length) return;
           if (!store.root) store.open(paths[0]);
-          else if (store.view !== "plan") store.analyze(() => api.analyzePaths(paths));
+          else if (store.view !== "plan" && store.view !== "unmess") store.analyze(() => api.analyzePaths(paths));
         }
       }),
     ];
@@ -61,6 +62,8 @@
     <main>
       {#if store.view === "plan" && store.plan}
         {#key store.plan}<PlanView plan={store.plan} />{/key}
+      {:else if store.view === "unmess" && store.unmess}
+        {#key store.unmess}<UnmessView result={store.unmess} />{/key}
       {:else if store.view === "history"}
         <History />
       {:else}

@@ -1,4 +1,4 @@
-//! Serve miniature e anteprime all'interfaccia: `/thumb/lib/12`, `/preview/plan/3`.
+//! Serve miniature e anteprime all'interfaccia: `/thumb/lib/12`, `/preview/plan/3`, `/full/lib/12`.
 
 use crate::App;
 use demess_core::images;
@@ -38,6 +38,8 @@ fn load(app: &App, path: &str) -> Option<Vec<u8>> {
     match size {
         "thumb" => lib.thumbnail(&file, &hash, &meta).ok(),
         "preview" => images::render(&file, meta.kind, meta.orientation, images::PREVIEW_SIDE, 88).ok(),
+        // Per giudicare la nitidezza servono i pixel veri.
+        "full" => images::render(&file, meta.kind, meta.orientation, images::FULL_SIDE, 92).ok(),
         _ => None,
     }
 }

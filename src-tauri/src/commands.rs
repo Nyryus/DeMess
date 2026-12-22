@@ -1,7 +1,8 @@
 use crate::App;
 use demess_core::library::{AlbumInfo, FileRec, Library, ScanReport};
-use demess_core::ops::{self, ApplyReport, Assignment, HistoryEntry, Mode, UndoReport};
+use demess_core::ops::{self, ApplyReport, Assignment, DiscardReport, HistoryEntry, Mode, UndoReport};
 use demess_core::plan::{self, Plan, Source};
+use demess_core::similar::{self, Unmess};
 use demess_core::{Progress, Task};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -156,6 +157,19 @@ pub fn discard_plan(app: AppHandle) {
 pub async fn move_to_album(app: AppHandle, ids: Vec<i64>, album: String) -> Res<ApplyReport> {
     let lib = library(&app)?;
     long(app, move |_, task| ops::move_to_album(&lib, &ids, &album, task)).await
+}
+
+/// Cerca copie e foto simili tra quelle indicate. Non cambia nulla sul disco.
+#[tauri::command]
+pub async fn unmess(app: AppHandle, ids: Vec<i64>, options: similar::Options) -> Res<Unmess> {
+    let lib = library(&app)?;
+    long(app, move |_, task| similar::find(&lib, &ids, options, task)).await
+}
+
+#[tauri::command]
+pub async fn discard(app: AppHandle, ids: Vec<i64>) -> Res<DiscardReport> {
+    let lib = library(&app)?;
+    long(app, move |_, task| ops::discard(&lib, &ids, task)).await
 }
 
 #[tauri::command]

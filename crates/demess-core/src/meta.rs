@@ -76,8 +76,8 @@ impl Meta {
 
 const PHOTO: &[&str] = &[
     "jpg", "jpeg", "jpe", "jfif", "png", "gif", "bmp", "webp", "tif", "tiff", "heic", "heif", "hif", "avif", "jxl",
-    "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "pef", "srw",
 ];
+const RAW: &[&str] = &["dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "pef", "srw"];
 const VIDEO: &[&str] =
     &["mp4", "mov", "m4v", "avi", "mkv", "3gp", "mts", "m2ts", "wmv", "webm", "mpg", "mpeg"];
 
@@ -85,9 +85,13 @@ pub fn ext(path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
+pub fn is_raw(path: &Path) -> bool {
+    RAW.contains(&ext(path).as_str())
+}
+
 pub fn kind_of(path: &Path) -> Option<Kind> {
     let e = ext(path);
-    if PHOTO.contains(&e.as_str()) {
+    if PHOTO.contains(&e.as_str()) || RAW.contains(&e.as_str()) {
         Some(Kind::Photo)
     } else if VIDEO.contains(&e.as_str()) {
         Some(Kind::Video)
