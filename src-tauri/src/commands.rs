@@ -1,0 +1,217 @@
+use crate::App;
+use demess_core::library::{AlbumInfo, FileRec, Library, ScanReport};
+use demess_core::ops::{self, ApplyReport, Assignment, HistoryEntry, Mode, UndoReport};
+use demess_core::plan::{self, Plan, Source};
+use demess_core::{Progress, Task};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager};
+
+type Res<T> = Result<T, String>;
+
+fn msg(e: anyhow::Error) -> String {
+    format!("{e:#}")
+}
+
+fn library(app: &AppHandle) -> Res<Arc<Library>> {
+    app.state::<App>().library.read().unwrap().clone().ok_or_else(|| "nessuna cartella aperta".into())
+}
+
+/// Esegue un'operazione lunga fuori dal thread dell'interfaccia, una alla volta.
+async fn long<T: Send + 'static>(
+    app: AppHandle,
+    f: impl FnOnce(&AppHandle, &Task) -> anyhow::Result<T> + Send + 'static,
+) -> Res<T> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<App>();
+        let _guard = state.busy.try_lock().map_err(|_| "c'è già un'operazione in corso".to_string())?;
+        state.cancel.store(false, Ordering::Relaxed);
+        let report = |p: Progress| {
+            let _ = app.emit("progress", p);
+        };
+        f(&app, &Task { report: &report, cancel: &state.cancel }).map_err(msg)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Settings {
+    recent: Vec<PathBuf>,
+}
+
+fn settings_path(app: &AppHandle) -> PathBuf {
+    app.state::<App>().data_dir.join("settings.json")
+}
+
+fn load_settings(app: &AppHandle) -> Settings {
+    std::fs::read(settings_path(app)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+#[derive(Serialize)]
+pub struct Start {
+    /// Cartella da aprire subito: quella richiesta all'avvio o l'ultima usata.
+    open: Option<PathBuf>,
+    recent: Vec<PathBuf>,
+}
+
+#[tauri::command]
+pub fn start(app: AppHandle) -> Start {
+    let recent = load_settings(&app).recent;
+    let asked = app.state::<App>().initial.lock().unwrap().take();
+    Start { open: asked.or_else(|| recent.first().filter(|p| p.is_dir()).cloned()), recent }
+}
+
+#[tauri::command]
+pub async fn open_library(app: AppHandle, path: PathBuf) -> Res<PathBuf> {
+    long(app, move |app, _| {
+        let state = app.state::<App>();
+        let lib = Library::open(&path, &state.data_dir)?;
+        let root = lib.root.clone();
+        state.warm.lock().unwrap().store(true, Ordering::Relaxed);
+        *state.plan.write().unwrap() = None;
+        *state.library.write().unwrap() = Some(Arc::new(lib));
+        let mut s = load_settings(app);
+        s.recent.retain(|p| p != &root);
+        s.recent.insert(0, root.clone());
+        s.recent.truncate(8);
+        std::fs::write(settings_path(app), serde_json::to_vec_pretty(&s)?)?;
+        Ok(root)
+    })
+    .await
+}
+
+/// Prepara le miniature in sottofondo, sostituendo un'eventuale preparazione precedente.
+fn warm(app: &AppHandle, lib: Arc<Library>) {
+    let state = app.state::<App>();
+    let stop = Arc::new(AtomicBool::new(false));
+    std::mem::replace(&mut *state.warm.lock().unwrap(), stop.clone()).store(true, Ordering::Relaxed);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let report = |p: Progress| {
+            let _ = app.emit("thumbs", p);
+        };
+        lib.warm_thumbnails(&Task { report: &report, cancel: &stop });
+    });
+}
+
+#[tauri::command]
+pub async fn scan(app: AppHandle) -> Res<ScanReport> {
+    let lib = library(&app)?;
+    long(app, move |app, task| {
+        let r = lib.scan(task)?;
+        warm(app, lib);
+        Ok(r)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn albums(app: AppHandle) -> Res<Vec<AlbumInfo>> {
+    Ok(library(&app)?.albums())
+}
+
+#[tauri::command]
+pub async fn photos(app: AppHandle, album: Option<String>) -> Res<Vec<FileRec>> {
+    Ok(library(&app)?.list(album.as_deref()))
+}
+
+async fn analyze(app: AppHandle, source: Source) -> Res<Arc<Plan>> {
+    let lib = library(&app)?;
+    long(app, move |app, task| {
+        let plan = Arc::new(plan::analyze(&lib, source, task)?);
+        *app.state::<App>().plan.write().unwrap() = Some(plan.clone());
+        Ok(plan)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn analyze_paths(app: AppHandle, paths: Vec<PathBuf>) -> Res<serde_json::Value> {
+    let p = analyze(app, Source::Paths(paths)).await?;
+    serde_json::to_value(&*p).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn analyze_library(app: AppHandle, ids: Vec<i64>) -> Res<serde_json::Value> {
+    let p = analyze(app, Source::Library(ids)).await?;
+    serde_json::to_value(&*p).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn apply_plan(app: AppHandle, chosen: Vec<Assignment>, mode: Mode) -> Res<ApplyReport> {
+    let lib = library(&app)?;
+    let plan = app.state::<App>().plan.read().unwrap().clone().ok_or("nessuna proposta da applicare")?;
+    long(app, move |_, task| ops::apply(&lib, &plan, &chosen, mode, task)).await
+}
+
+#[tauri::command]
+pub fn discard_plan(app: AppHandle) {
+    *app.state::<App>().plan.write().unwrap() = None;
+}
+
+#[tauri::command]
+pub async fn move_to_album(app: AppHandle, ids: Vec<i64>, album: String) -> Res<ApplyReport> {
+    let lib = library(&app)?;
+    long(app, move |_, task| ops::move_to_album(&lib, &ids, &album, task)).await
+}
+
+#[tauri::command]
+pub async fn create_album(app: AppHandle, name: String) -> Res<String> {
+    let lib = library(&app)?;
+    long(app, move |_, _| ops::create_album(&lib, &name)).await
+}
+
+#[tauri::command]
+pub async fn rename_album(app: AppHandle, from: String, to: String) -> Res<()> {
+    let lib = library(&app)?;
+    long(app, move |_, _| ops::rename_album(&lib, &from, &to)).await
+}
+
+#[tauri::command]
+pub async fn history(app: AppHandle) -> Res<Vec<HistoryEntry>> {
+    ops::history(&*library(&app)?).map_err(msg)
+}
+
+#[tauri::command]
+pub async fn undo(app: AppHandle, batch: i64) -> Res<UndoReport> {
+    let lib = library(&app)?;
+    long(app, move |_, task| ops::undo(&lib, batch, task)).await
+}
+
+#[tauri::command]
+pub fn cancel(app: AppHandle) {
+    app.state::<App>().cancel.store(true, Ordering::Relaxed);
+}
+
+/// Mostra una foto o un album in Esplora file.
+#[tauri::command]
+pub async fn reveal(app: AppHandle, rel: String) -> Res<()> {
+    let lib = library(&app)?;
+    // Solo elementi dentro la libreria.
+    if rel.split('/').any(|p| p == "..") {
+        return Err("percorso non valido".into());
+    }
+    show(&lib.abs(&rel)).map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+fn show(p: &Path) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    let mut c = std::process::Command::new("explorer.exe");
+    if p.is_dir() {
+        c.arg(p);
+    } else {
+        // Esplora file vuole le virgolette solo attorno al percorso.
+        c.raw_arg(format!("/select,\"{}\"", p.display()));
+    }
+    c.spawn().map(|_| ())
+}
+
+#[cfg(not(windows))]
+fn show(p: &Path) -> std::io::Result<()> {
+    let dir = if p.is_dir() { p } else { p.parent().unwrap_or(p) };
+    std::process::Command::new("xdg-open").arg(dir).spawn().map(|_| ())
+}

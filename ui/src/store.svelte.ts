@@ -1,0 +1,106 @@
+import { api, type Album, type Photo, type Plan, type Progress } from "./api";
+
+export type View = "library" | "plan" | "history";
+
+class Store {
+  root = $state<string | null>(null);
+  recent = $state<string[]>([]);
+  albums = $state.raw<Album[]>([]);
+  /** Album aperto; `null` per tutte le foto. */
+  album = $state<string | null>(null);
+  photos = $state.raw<Photo[]>([]);
+  view = $state<View>("library");
+  plan = $state.raw<Plan | null>(null);
+  /** Operazione lunga in corso, con il testo da mostrare. */
+  task = $state<string | null>(null);
+  progress = $state.raw<Progress | null>(null);
+  thumbs = $state.raw<Progress | null>(null);
+  toast = $state<{ text: string; details?: string[]; error?: boolean; undo?: number } | null>(null);
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  notify(text: string, extra: { details?: string[]; error?: boolean; undo?: number } = {}) {
+    clearTimeout(this.#timer);
+    this.toast = { text, ...extra };
+    if (!extra.error && !extra.details?.length) this.#timer = setTimeout(() => (this.toast = null), 9000);
+  }
+
+  /** Esegue un'operazione lunga mostrando avanzamento ed errori. */
+  async run<T>(label: string, f: () => Promise<T>): Promise<T | undefined> {
+    if (this.task) return;
+    this.task = label;
+    this.progress = null;
+    try {
+      return await f();
+    } catch (e) {
+      this.notify(`Non riuscito: ${e}`, { error: true });
+    } finally {
+      this.task = null;
+      this.progress = null;
+    }
+  }
+
+  async refresh() {
+    this.albums = await api.albums();
+    if (this.album !== null && this.album !== "" && !this.albums.some((a) => a.path === this.album)) {
+      this.album = null;
+    }
+    this.photos = await api.photos(this.album);
+  }
+
+  async select(album: string | null) {
+    this.view = "library";
+    this.album = album;
+    const photos = await api.photos(album);
+    if (this.album === album) this.photos = photos;
+  }
+
+  async open(path: string) {
+    const ok = await this.run("Apro la cartella", async () => {
+      this.root = await api.open(path);
+      this.view = "library";
+      this.plan = null;
+      this.album = null;
+      this.recent = [this.root, ...this.recent.filter((r) => r !== this.root)];
+      await this.refresh();
+      return true;
+    });
+    if (ok) await this.scan();
+  }
+
+  async scan() {
+    // La prima lettura di una cartella grande dura minuti: intanto si mostra quello che c'è già.
+    const live = setInterval(() => this.progress?.phase === "read" && this.refresh(), 4000);
+    const r = await this.run("Leggo la cartella", api.scan);
+    clearInterval(live);
+    if (!r) return;
+    await this.refresh();
+    if (r.errors.length) {
+      this.notify(`${r.errors.length} elementi non sono stati letti`, { details: r.errors, error: true });
+    }
+  }
+
+  async analyze(f: () => Promise<Plan>) {
+    const plan = await this.run("Guardo date e luoghi delle foto", f);
+    if (!plan || plan.cancelled) return;
+    if (plan.items.length === 0) {
+      this.notify("Qui non ci sono foto o video", { details: plan.errors });
+      return;
+    }
+    this.toast = null;
+    this.plan = plan;
+    this.view = "plan";
+  }
+
+  async undo(batch: number) {
+    const r = await this.run("Annullo", () => api.undo(batch));
+    if (!r) return;
+    await this.refresh();
+    if (r.skipped.length) {
+      this.notify(`Annullato, ma ${r.skipped.length} file sono rimasti dov'erano`, { details: r.skipped, error: true });
+    } else {
+      this.notify("Annullato: i file sono tornati com'erano");
+    }
+  }
+}
+
+export const store = new Store();

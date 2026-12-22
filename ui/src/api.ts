@@ -1,0 +1,118 @@
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+
+export interface Meta {
+  kind: "photo" | "video";
+  taken: number | null;
+  date_source: "exif" | "video" | "takeout" | "file_name" | "file_time" | null;
+  exact_time: boolean;
+  conflicting_date: number | null;
+  lat: number | null;
+  lon: number | null;
+  place: string | null;
+  camera: string | null;
+  width: number;
+  height: number;
+  keywords: string[];
+  rating: number | null;
+  cloud_only: boolean;
+}
+export interface Photo {
+  id: number;
+  rel: string;
+  album: string;
+  name: string;
+  size: number;
+  hash: string;
+  meta: Meta;
+}
+export interface Album {
+  path: string;
+  photos: number;
+  videos: number;
+  from: number | null;
+  to: number | null;
+}
+export interface PlanItem {
+  path: string;
+  name: string;
+  lib_id: number | null;
+  album: string | null;
+  size: number;
+  hash: string;
+  meta: Meta;
+  duplicate_of: string | null;
+}
+export interface Candidate {
+  album: string;
+  is_new: boolean;
+  score: number;
+  reasons: string[];
+}
+export interface Group {
+  kind: "event" | "trip" | "folder" | "misc" | "undated" | "whatsapp" | "screenshots";
+  items: number[];
+  from: number | null;
+  to: number | null;
+  place: string | null;
+  uncertain: boolean;
+  candidates: Candidate[];
+}
+export interface Plan {
+  items: PlanItem[];
+  groups: Group[];
+  errors: string[];
+  can_move: boolean;
+  cancelled: boolean;
+}
+export interface ApplyReport {
+  batch: number | null;
+  copied: number;
+  moved: number;
+  errors: string[];
+  cancelled: boolean;
+}
+export interface HistoryEntry {
+  id: number;
+  at: number;
+  label: string;
+  files: number;
+  undone: boolean;
+}
+export interface ScanReport {
+  added: number;
+  removed: number;
+  total: number;
+  errors: string[];
+  cancelled: boolean;
+}
+export interface Progress {
+  phase: string;
+  done: number;
+  total: number;
+}
+export type Mode = "copy" | "move";
+
+export const api = {
+  start: () => invoke<{ open: string | null; recent: string[] }>("start"),
+  open: (path: string) => invoke<string>("open_library", { path }),
+  scan: () => invoke<ScanReport>("scan"),
+  albums: () => invoke<Album[]>("albums"),
+  photos: (album: string | null) => invoke<Photo[]>("photos", { album }),
+  analyzePaths: (paths: string[]) => invoke<Plan>("analyze_paths", { paths }),
+  analyzeLibrary: (ids: number[]) => invoke<Plan>("analyze_library", { ids }),
+  apply: (chosen: { item: number; album: string }[], mode: Mode) =>
+    invoke<ApplyReport>("apply_plan", { chosen, mode }),
+  discard: () => invoke<void>("discard_plan"),
+  move: (ids: number[], album: string) => invoke<ApplyReport>("move_to_album", { ids, album }),
+  createAlbum: (name: string) => invoke<string>("create_album", { name }),
+  renameAlbum: (from: string, to: string) => invoke<void>("rename_album", { from, to }),
+  history: () => invoke<HistoryEntry[]>("history"),
+  undo: (batch: number) => invoke<{ restored: number; skipped: string[] }>("undo", { batch }),
+  cancel: () => invoke<void>("cancel"),
+  reveal: (rel: string) => invoke<void>("reveal", { rel }),
+};
+
+/** Indirizzo di una miniatura o anteprima. L'impronta evita di riusare immagini vecchie. */
+export function photoUrl(size: "thumb" | "preview", origin: "lib" | "plan", id: number, hash: string) {
+  return `${convertFileSrc("", "photo")}${size}/${origin}/${id}?${hash}`;
+}
