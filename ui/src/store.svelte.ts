@@ -1,6 +1,6 @@
-import { api, type Album, type Photo, type Plan, type Progress } from "./api";
+import { api, type Album, type Photo, type Plan, type Progress, type Unmess, type UnmessOptions } from "./api";
 
-export type View = "library" | "plan" | "history";
+export type View = "library" | "plan" | "history" | "unmess";
 
 class Store {
   root = $state<string | null>(null);
@@ -11,6 +11,14 @@ class Store {
   photos = $state.raw<Photo[]>([]);
   view = $state<View>("library");
   plan = $state.raw<Plan | null>(null);
+  unmess = $state.raw<Unmess | null>(null);
+  unmessOptions = $state<UnmessOptions>({
+    minutes: 10,
+    level: "normal",
+    undated: false,
+    ...JSON.parse(localStorage.getItem("unmess") ?? "{}"),
+  });
+  #unmessIds: number[] = [];
   /** Operazione lunga in corso, con il testo da mostrare. */
   task = $state<string | null>(null);
   progress = $state.raw<Progress | null>(null);
@@ -59,6 +67,7 @@ class Store {
       this.root = await api.open(path);
       this.view = "library";
       this.plan = null;
+      this.unmess = null;
       this.album = null;
       this.recent = [this.root, ...this.recent.filter((r) => r !== this.root)];
       await this.refresh();
@@ -89,6 +98,21 @@ class Store {
     this.toast = null;
     this.plan = plan;
     this.view = "plan";
+  }
+
+  /** Cerca copie e foto simili. Senza `ids` ripete l'ultima ricerca con le opzioni attuali. */
+  async runUnmess(ids?: number[]) {
+    if (ids) this.#unmessIds = ids;
+    localStorage.setItem("unmess", JSON.stringify(this.unmessOptions));
+    const r = await this.run("Cerco le foto simili", () => api.unmess(this.#unmessIds, { ...this.unmessOptions }));
+    if (!r || r.cancelled) return;
+    this.toast = null;
+    this.unmess = r;
+    this.view = "unmess";
+  }
+  closeUnmess() {
+    this.unmess = null;
+    this.view = "library";
   }
 
   async undo(batch: number) {

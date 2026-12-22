@@ -73,6 +73,8 @@ fn main() {
             commands::apply_plan,
             commands::discard_plan,
             commands::move_to_album,
+            commands::unmess,
+            commands::discard,
             commands::create_album,
             commands::rename_album,
             commands::history,

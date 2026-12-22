@@ -31,6 +31,8 @@
   const title = $derived(store.album === null ? "Tutte le foto" : albumTitle(store.album));
   const chosen = $derived(selected.size ? [...selected] : store.photos.map((p) => p.id));
 
+  const unmessable = $derived(store.photos.filter((p) => p.meta.kind === "photo" && (!selected.size || selected.has(p.id))));
+  const unmess = () => store.runUnmess(unmessable.map((p) => p.id));
   const propose = () => store.analyze(() => api.analyzeLibrary(chosen));
 
   function report(r: ApplyReport | undefined, album: string) {
@@ -84,6 +86,7 @@
       <div class="tools">
         <button class="primary" onclick={() => { target = ""; dialog = "move"; }} disabled={!!store.task}>Sposta in un album</button>
         <button onclick={propose} disabled={!!store.task}>Proponi dove metterle</button>
+        <button onclick={unmess} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere">Unmess</button>
         <button class="plain" onclick={() => (selected = new Set())}>Deseleziona</button>
       </div>
     {:else}
@@ -101,6 +104,7 @@
           <button onclick={() => { target = store.album!; dialog = "rename"; }} disabled={!!store.task}>Rinomina</button>
           <button onclick={() => api.reveal(store.album!).catch((e) => store.notify(String(e), { error: true }))}>Esplora file</button>
         {/if}
+        <button onclick={unmess} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere">Unmess</button>
         <button onclick={() => store.scan()} disabled={!!store.task} title="Rileggi la cartella (F5)">Aggiorna</button>
         <input type="range" min="96" max="320" step="8" bind:value={side} aria-label="Dimensione delle miniature" />
       </div>

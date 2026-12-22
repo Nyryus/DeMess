@@ -810,6 +810,7 @@ dependencies = [
  "turbojpeg",
  "walkdir",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

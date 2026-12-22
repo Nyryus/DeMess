@@ -41,7 +41,7 @@
     return parts.some((_, i) => i > 0 && closed[parts.slice(0, i).join("/")]);
   }
   const active = (p: string | null) => store.view === "library" && store.album === p;
-  const locked = $derived(store.view === "plan");
+  const locked = $derived(store.view === "plan" || store.view === "unmess");
 </script>
 
 <nav>

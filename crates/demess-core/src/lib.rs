@@ -1,6 +1,7 @@
 //! Motore di DeMess: indicizza una cartella di foto, propone gli album e sposta i file.
 //! Non sa nulla dell'interfaccia.
 
+pub mod features;
 pub mod fsx;
 pub mod geo;
 pub mod images;
@@ -9,6 +10,8 @@ pub mod meta;
 pub mod names;
 pub mod ops;
 pub mod plan;
+pub mod similar;
+pub mod trash;
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -8,6 +8,9 @@ use std::path::Path;
 use turbojpeg::{Decompressor, Image, PixelFormat, ScalingFactor};
 
 pub const THUMB_SIDE: u32 = 360;
+/// Praticamente la foto intera, con un tetto per le panoramiche enormi.
+pub const FULL_SIDE: u32 = 8000;
+/// Riempie uno schermo grande.
 pub const PREVIEW_SIDE: u32 = 2048;
 
 struct Decoded {
