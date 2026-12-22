@@ -179,7 +179,7 @@ fn collect(lib: &Library, paths: Vec<PathBuf>, plan: &mut Plan, task: &Task) -> 
                     .map_err(|e| format!("{}: {e}", f.path.display())),
             };
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if n % 25 == 0 || n == total {
+            if n.is_multiple_of(25) || n == total {
                 task.progress("read", n, total);
             }
             item
@@ -285,7 +285,8 @@ fn center(points: impl Iterator<Item = (f64, f64)>) -> Option<(f64, f64)> {
 
 /// Casa è la zona (circa 20 km) con più giorni diversi di foto, se spicca abbastanza.
 fn find_home<'a>(metas: impl Iterator<Item = &'a Meta>) -> Option<(f64, f64)> {
-    let mut cells: HashMap<(i32, i32), (HashSet<i64>, Vec<(f64, f64)>)> = HashMap::new();
+    type Cell = (HashSet<i64>, Vec<(f64, f64)>);
+    let mut cells: HashMap<(i32, i32), Cell> = HashMap::new();
     let mut days = HashSet::new();
     for m in metas {
         if let (Some(g), Some(t)) = (m.gps(), m.trusted_time()) {
@@ -394,6 +395,7 @@ fn group(items: &[PlanItem], library: &[FileRec], albums: &[String]) -> Vec<Grou
             "La data di scatto manca: questa è la data del file, che può essere sbagliata",
         );
         g.uncertain = true;
+        g.candidates.push(ctx.candidate(UNDATED.into(), 0.2, vec!["Se la data del file non ti convince".into()]));
         groups.push(g);
     }
     if !whatsapp.is_empty() {

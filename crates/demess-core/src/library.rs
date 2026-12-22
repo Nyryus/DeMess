@@ -120,7 +120,7 @@ pub(crate) fn walk(root: &Path, task: &Task) -> Walk {
                     Ok(md) => w.files.push(Found { path: e.into_path(), md }),
                     Err(err) => w.errors.push((Some(e.path().into()), err.to_string())),
                 }
-                if w.files.len() % 1000 == 0 {
+                if w.files.len().is_multiple_of(1000) {
                     task.progress("walk", w.files.len() as u64, 0);
                 }
             }
@@ -258,7 +258,7 @@ impl Library {
                 .map(|(rel, f)| {
                     let r = examine(f, &w.sidecars);
                     let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                    if n % 25 == 0 || n == total {
+                    if n.is_multiple_of(25) || n == total {
                         task.progress("read", n, total);
                     }
                     (rel, f, r)
@@ -424,7 +424,7 @@ impl Library {
         todo.par_iter().filter(|_| !task.cancelled()).for_each(|f| {
             let _ = self.thumbnail(&self.abs(&f.rel), &f.hash, &f.meta);
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if n % 20 == 0 || n == total {
+            if n.is_multiple_of(20) || n == total {
                 task.progress("thumbs", n, total);
             }
         });

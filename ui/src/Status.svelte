@@ -19,7 +19,7 @@
   });
 </script>
 
-<div class="stack" aria-live="polite">
+<div class={["stack", { raised: store.view === "plan" }]} aria-live="polite">
   {#if store.toast}
     <div class={["card", { error: store.toast.error }]}>
       <div class="line">
@@ -57,6 +57,8 @@
 
 <style>
   .stack { position: fixed; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 32px)); display: grid; gap: 8px; z-index: 40; justify-items: end; pointer-events: none; }
+  /* Sopra la barra di conferma, mai sul suo pulsante. */
+  .raised { bottom: 76px; }
   .card { pointer-events: auto; width: 100%; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 10px 8px 10px 14px; box-shadow: 0 8px 28px #0006; }
   .error { border-color: var(--bad); }
   .line { display: flex; align-items: center; gap: 12px; }

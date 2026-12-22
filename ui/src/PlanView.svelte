@@ -117,7 +117,7 @@
     <div>
       <h1>Dove metto queste foto?</h1>
       <p class="dim">
-        {count(plan.items.length, "elemento", "elementi")} in {count(cards.length, "gruppo", "gruppi")}. Cambia l'album dove serve, poi conferma.
+        {count(plan.items.length, "elemento", "elementi")} in {count(cards.filter(size).length, "gruppo", "gruppi")}. Cambia l'album dove serve, poi conferma.
       </p>
     </div>
     <button class="plain" onclick={close} disabled={!!store.task}>Lascia stare</button>
@@ -127,7 +127,7 @@
     {#if dupCount}
       <label class="note">
         <input type="checkbox" bind:checked={duplicates} />
-        <span>{count(dupCount, "file è già presente ed è escluso", "file sono già presenti e sono esclusi")}. Spunta per aggiungerli lo stesso.</span>
+        <span>{count(dupCount, "file è già presente ed è escluso", "file sono già presenti e sono esclusi")}. Spunta per aggiungere anche le copie.</span>
       </label>
     {/if}
     {#if conflicts}

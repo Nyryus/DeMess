@@ -68,7 +68,10 @@ class Store {
   }
 
   async scan() {
+    // La prima lettura di una cartella grande dura minuti: intanto si mostra quello che c'è già.
+    const live = setInterval(() => this.progress?.phase === "read" && this.refresh(), 4000);
     const r = await this.run("Leggo la cartella", api.scan);
+    clearInterval(live);
     if (!r) return;
     await this.refresh();
     if (r.errors.length) {
@@ -83,6 +86,7 @@ class Store {
       this.notify("Qui non ci sono foto o video", { details: plan.errors });
       return;
     }
+    this.toast = null;
     this.plan = plan;
     this.view = "plan";
   }
