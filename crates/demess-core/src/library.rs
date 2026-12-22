@@ -5,7 +5,7 @@ use crate::fsx;
 use crate::geo;
 use crate::images;
 use crate::meta::{self, Kind, Meta};
-use crate::Task;
+use crate::{twins, Task};
 use anyhow::{bail, Context, Result};
 use rayon::prelude::*;
 use rusqlite::{params, Connection};
@@ -155,7 +155,8 @@ impl Library {
                 undone INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE IF NOT EXISTS ops(id INTEGER PRIMARY KEY, batch INTEGER NOT NULL, kind TEXT NOT NULL,
                 src TEXT NOT NULL, dst TEXT NOT NULL, hash TEXT, done INTEGER NOT NULL DEFAULT 0);
-             CREATE INDEX IF NOT EXISTS ops_batch ON ops(batch);",
+             CREATE INDEX IF NOT EXISTS ops_batch ON ops(batch);
+             CREATE TABLE IF NOT EXISTS prints(hash TEXT PRIMARY KEY, data BLOB NOT NULL) WITHOUT ROWID;",
         )?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version != INDEX_VERSION {
@@ -428,5 +429,13 @@ impl Library {
                 task.progress("thumbs", n, total);
             }
         });
+        // Già che le miniature ci sono, si preparano anche le impronte per riconoscere le foto già presenti.
+        let photos: Vec<_> = self
+            .list(None)
+            .into_iter()
+            .filter(|f| f.meta.kind == Kind::Photo && !f.meta.cloud_only)
+            .map(|f| twins::Photo { path: self.abs(&f.rel), hash: f.hash, meta: f.meta })
+            .collect();
+        let _ = twins::prints(self, &photos, "thumbs", task);
     }
 }

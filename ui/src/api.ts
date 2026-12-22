@@ -40,7 +40,10 @@ export interface PlanItem {
   size: number;
   hash: string;
   meta: Meta;
+  /** Copia identica: percorso nella libreria, oppure tra le foto che si stanno aggiungendo. */
   duplicate_of: string | null;
+  /** La foto già in libreria. Senza `duplicate_of` il file è diverso ma l'immagine è la stessa. */
+  existing: Photo | null;
 }
 export interface Candidate {
   album: string;

@@ -3,7 +3,7 @@
 App Windows per mettere ordine in una grande cartella di foto.
 
 - **Una cartella è una libreria, ogni sottocartella è un album.** DeMess apre una struttura esistente così com'è e la legge soltanto: indice e miniature stanno in `%LOCALAPPDATA%\com.nyryus.demess`.
-- **Aggiungi** divide le foto in eventi in base a data e luogo, propone un album per ciascuno e spiega perché.
+- **Aggiungi** divide le foto in eventi in base a data e luogo, propone un album per ciascuno e spiega perché. Le foto che ci sono già, in qualunque album, vengono segnalate e lasciate fuori, anche se il file è stato ricompresso o convertito.
 - **Unmess** trova le copie identiche e le foto simili scattate vicine nel tempo, le affianca con lo zoom sincronizzato e suggerisce quale tenere. Gli scarti vanno nel Cestino di Windows; dove il Cestino non c'è, come sui dischi di rete, il file resta al suo posto.
 - **Niente si perde:** nessun file viene sovrascritto, ogni copia è riletta e confrontata, ogni operazione si annulla dalla Cronologia.
 
