@@ -11,7 +11,9 @@ In arrivo: conversione da e verso JPEG XL.
 
 ## Installare
 
-L'installatore è allegato a ogni esecuzione del workflow [Windows](../../actions/workflows/windows.yml), con il nome `DeMess-installatore`. Non è firmato: al primo avvio Windows mostra un avviso.
+Scarica il file `.exe` dall'[ultima release](../../releases/latest) e aprilo: aggiorna anche una versione già installata. Non è firmato, quindi Windows può mostrare un avviso.
+
+Ogni unione su `main` pubblica una nuova release. L'ultimo numero della versione cresce da solo; per passare, ad esempio, da 0.1 a 0.2 si cambia `version` in `src-tauri/tauri.conf.json`. L'installatore di una pull request è allegato alla sua esecuzione del workflow [Windows](../../actions/workflows/windows.yml).
 
 ## Sviluppare
 
