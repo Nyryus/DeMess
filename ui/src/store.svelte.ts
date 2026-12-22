@@ -1,6 +1,8 @@
-import { api, type Album, type Photo, type Plan, type Progress, type Unmess, type UnmessOptions } from "./api";
+import { api, type Album, type Photo, type Plan, type Progress, type Sort, type Unmess, type UnmessOptions, type ViewerChoice } from "./api";
 
-export type View = "library" | "plan" | "history" | "unmess";
+export type View = "library" | "plan" | "history" | "unmess" | "settings";
+
+const names = new Intl.Collator("it", { numeric: true });
 
 class Store {
   root = $state<string | null>(null);
@@ -9,6 +11,22 @@ class Store {
   /** Album aperto; `null` per tutte le foto. */
   album = $state<string | null>(null);
   photos = $state.raw<Photo[]>([]);
+  sort = $state<Sort>({ by: "date", desc: false, ...JSON.parse(localStorage.getItem("sort") ?? "{}") });
+  /** Le foto dell'album aperto, nell'ordine scelto. */
+  sorted = $derived.by(() => {
+    const { by, desc } = this.sort;
+    const way = desc ? -1 : 1;
+    const name = (a: Photo, b: Photo) => names.compare(a.name, b.name);
+    return [...this.photos].sort((a, b) => {
+      if (by === "name") return way * name(a, b);
+      if (by === "size") return way * (a.size - b.size) || name(a, b);
+      // Chi non ha data resta in fondo in tutti e due i versi.
+      const [x, y] = [a.meta.taken, b.meta.taken];
+      if (x === null || y === null) return x === y ? name(a, b) : x === null ? 1 : -1;
+      return way * (x - y || name(a, b));
+    });
+  });
+  viewer = $state.raw<ViewerChoice>({ mode: "internal" });
   view = $state<View>("library");
   plan = $state.raw<Plan | null>(null);
   unmess = $state.raw<Unmess | null>(null);
@@ -115,6 +133,27 @@ class Store {
     this.view = "library";
   }
 
+  setSort(sort: Sort) {
+    this.sort = sort;
+    localStorage.setItem("sort", JSON.stringify(sort));
+  }
+  /** Programma esterno che aprirebbe le foto, da mostrare sui pulsanti. */
+  get externalName() {
+    return this.viewer.mode === "app" ? programName(this.viewer.path) : "Windows";
+  }
+  #lastOpen = { id: -1, at: 0 };
+  async openExternal(p: Photo) {
+    // Un doppio clic non deve aprire due finestre.
+    const now = Date.now();
+    if (this.#lastOpen.id === p.id && now - this.#lastOpen.at < 1500) return;
+    this.#lastOpen = { id: p.id, at: now };
+    try {
+      await api.openExternal(p.id, { ...this.sort });
+    } catch (e) {
+      this.notify(`Non si apre: ${e}`, { error: true });
+    }
+  }
+
   async undo(batch: number) {
     const r = await this.run("Annullo", () => api.undo(batch));
     if (!r) return;
@@ -126,5 +165,7 @@ class Store {
     }
   }
 }
+
+export const programName = (path: string) => path.split(/[\\/]/).at(-1)!.replace(/\.exe$/i, "");
 
 export const store = new Store();

@@ -13,6 +13,7 @@ pub mod plan;
 pub mod similar;
 pub mod trash;
 mod twins;
+pub mod viewer;
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};

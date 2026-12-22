@@ -7,6 +7,7 @@
   import History from "./History.svelte";
   import LibraryView from "./LibraryView.svelte";
   import PlanView from "./PlanView.svelte";
+  import Settings from "./Settings.svelte";
   import Sidebar from "./Sidebar.svelte";
   import Status from "./Status.svelte";
   import { store } from "./store.svelte";
@@ -34,6 +35,7 @@
         }
       }),
     ];
+    api.viewer().then((v) => (store.viewer = v));
     api.start().then((s) => {
       store.recent = s.recent;
       if (s.open) store.open(s.open);
@@ -66,6 +68,8 @@
         {#key store.unmess}<UnmessView result={store.unmess} />{/key}
       {:else if store.view === "history"}
         <History />
+      {:else if store.view === "settings"}
+        <Settings />
       {:else}
         <LibraryView {add} />
       {/if}

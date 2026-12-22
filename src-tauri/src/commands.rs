@@ -3,11 +3,12 @@ use demess_core::library::{AlbumInfo, FileRec, Library, ScanReport};
 use demess_core::ops::{self, ApplyReport, Assignment, DiscardReport, HistoryEntry, Mode, UndoReport};
 use demess_core::plan::{self, Plan, Source};
 use demess_core::similar::{self, Unmess};
+use demess_core::viewer::{self, Viewer};
 use demess_core::{Progress, Task};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager};
 
 type Res<T> = Result<T, String>;
@@ -39,8 +40,10 @@ async fn long<T: Send + 'static>(
 }
 
 #[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Settings {
     recent: Vec<PathBuf>,
+    viewer: Viewer,
 }
 
 fn settings_path(app: &AppHandle) -> PathBuf {
@@ -49,6 +52,15 @@ fn settings_path(app: &AppHandle) -> PathBuf {
 
 fn load_settings(app: &AppHandle) -> Settings {
     std::fs::read(settings_path(app)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn update_settings(app: &AppHandle, f: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _guard = LOCK.lock().unwrap();
+    let mut s = load_settings(app);
+    f(&mut s);
+    std::fs::write(settings_path(app), serde_json::to_vec_pretty(&s)?)?;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -74,11 +86,11 @@ pub async fn open_library(app: AppHandle, path: PathBuf) -> Res<PathBuf> {
         state.warm.lock().unwrap().store(true, Ordering::Relaxed);
         *state.plan.write().unwrap() = None;
         *state.library.write().unwrap() = Some(Arc::new(lib));
-        let mut s = load_settings(app);
-        s.recent.retain(|p| p != &root);
-        s.recent.insert(0, root.clone());
-        s.recent.truncate(8);
-        std::fs::write(settings_path(app), serde_json::to_vec_pretty(&s)?)?;
+        update_settings(app, |s| {
+            s.recent.retain(|p| p != &root);
+            s.recent.insert(0, root.clone());
+            s.recent.truncate(8);
+        })?;
         Ok(root)
     })
     .await
@@ -198,6 +210,27 @@ pub async fn undo(app: AppHandle, batch: i64) -> Res<UndoReport> {
 #[tauri::command]
 pub fn cancel(app: AppHandle) {
     app.state::<App>().cancel.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub async fn viewer(app: AppHandle) -> Viewer {
+    load_settings(&app).viewer
+}
+
+#[tauri::command]
+pub async fn set_viewer(app: AppHandle, viewer: Viewer) -> Res<()> {
+    update_settings(&app, |s| s.viewer = viewer).map_err(msg)
+}
+
+/// Apre una foto nel programma scelto nelle impostazioni, o in quello predefinito di Windows.
+#[tauri::command]
+pub async fn open_external(app: AppHandle, id: i64, sort: viewer::Sort) -> Res<()> {
+    let lib = library(&app)?;
+    let file = lib.get(id).ok_or("la foto non è più nella libreria")?;
+    let chosen = load_settings(&app).viewer;
+    tauri::async_runtime::spawn_blocking(move || viewer::open(&chosen, &lib.abs(&file.rel), sort))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Mostra una foto o un album in Esplora file.

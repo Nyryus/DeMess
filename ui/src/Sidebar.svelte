@@ -65,6 +65,9 @@
     <button class={["row", { active: store.view === "history" }]} onclick={() => (store.view = "history")} disabled={locked}>
       <span>Cronologia</span>
     </button>
+    <button class={["row", { active: store.view === "settings" }]} onclick={() => (store.view = "settings")} disabled={locked}>
+      <span>Impostazioni</span>
+    </button>
   </div>
   <input type="text" placeholder="Cerca un album" aria-label="Cerca un album" bind:value={filter} />
   <div class="tree">

@@ -5,12 +5,15 @@
 
   let {
     photos,
+    grouped,
     side,
     selected,
     onselect,
     onopen,
   }: {
     photos: Photo[];
+    /** Divide per mese: ha senso solo in ordine di data. */
+    grouped: boolean;
     side: number;
     selected: Set<number>;
     onselect: (s: Set<number>) => void;
@@ -35,11 +38,14 @@
     let y = 0;
     let i = 0;
     while (i < photos.length) {
-      const key = title(photos[i]);
-      let end = i + 1;
-      while (end < photos.length && title(photos[end]) === key) end++;
-      rows.push({ y, h: HEAD, title: key, from: i, to: end });
-      y += HEAD;
+      let end = photos.length;
+      if (grouped) {
+        const key = title(photos[i]);
+        end = i + 1;
+        while (end < photos.length && title(photos[end]) === key) end++;
+        rows.push({ y, h: HEAD, title: key, from: i, to: end });
+        y += HEAD;
+      } else y = 16;
       for (let k = i; k < end; k += cols) {
         rows.push({ y, h: cell + GAP, from: k, to: Math.min(k + cols, end) });
         y += cell + GAP;
