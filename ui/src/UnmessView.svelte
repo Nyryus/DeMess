@@ -274,7 +274,6 @@
   .title { min-width: 0; }
   .tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
   .tools label { color: var(--dim); display: flex; gap: 6px; align-items: center; }
-  select { font: inherit; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 8px; }
   .work { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
   .stage { display: grid; min-width: 0; grid-auto-rows: minmax(0, 1fr); gap: 8px; padding: 8px; min-height: 0; }
   .film { display: flex; gap: 6px; padding: 4px 8px 8px; overflow-x: auto; }

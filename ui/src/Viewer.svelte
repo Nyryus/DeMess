@@ -31,7 +31,7 @@
 <dialog bind:this={dialog} {onclose} onkeydown={key} aria-label={p.name}>
   <div class="stage">
     {#if p.meta.cloud_only || failed === p.hash}
-      <p class="dim">Anteprima non disponibile. {p.meta.kind === "video" ? "Apri il video da Esplora file." : ""}</p>
+      <p class="dim">Anteprima non disponibile. {p.meta.kind === "video" ? "Il video si apre con il programma di Windows." : ""}</p>
     {:else}
       <!-- La miniatura, già pronta, riempie l'attesa dell'anteprima. -->
       <div class="frame" style:background-image={`url("${photoUrl("thumb", "lib", p.id, p.hash)}")`}>
@@ -72,6 +72,7 @@
       <dt>Album</dt>
       <dd>{p.album || "Da ordinare"}</dd>
     </dl>
+    <button onclick={() => store.openExternal(p)}>Apri con {store.externalName}</button>
     <button onclick={() => api.reveal(p.rel).catch((e) => store.notify(String(e), { error: true }))}>Mostra in Esplora file</button>
   </aside>
 </dialog>
@@ -93,5 +94,6 @@
   dt { color: var(--dim); font-size: 13px; }
   dd { margin: 0 0 12px; overflow-wrap: anywhere; }
   dd span { display: block; font-size: 13px; }
+  aside > button { display: block; width: 100%; margin-bottom: 8px; }
   .warn { color: var(--bad); }
 </style>

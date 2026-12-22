@@ -81,6 +81,9 @@ fn main() {
             commands::undo,
             commands::cancel,
             commands::reveal,
+            commands::viewer,
+            commands::set_viewer,
+            commands::open_external,
         ])
         .run(tauri::generate_context!())
         .expect("avvio di DeMess non riuscito");

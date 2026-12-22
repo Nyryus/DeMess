@@ -1,6 +1,6 @@
 <script lang="ts">
   import AlbumPicker from "./AlbumPicker.svelte";
-  import { api, type ApplyReport } from "./api";
+  import { api, type ApplyReport, type Sort } from "./api";
   import { albumTitle, count, fmtRange } from "./format";
   import Grid from "./Grid.svelte";
   import { store } from "./store.svelte";
@@ -61,6 +61,16 @@
     store.album = to;
     await store.refresh();
   }
+  function open(i: number) {
+    if (store.viewer.mode === "internal") viewing = i;
+    else store.openExternal(store.sorted[i]);
+  }
+  const orders: Record<Sort["by"], [string, string, string]> = {
+    date: ["Data", "Dalla più vecchia", "Dalla più recente"],
+    name: ["Nome", "Dalla A alla Z", "Dalla Z alla A"],
+    size: ["Dimensione", "Dalla più piccola", "Dalla più grande"],
+  };
+  const order = $derived(orders[store.sort.by][store.sort.desc ? 2 : 1]);
   function key(e: KeyboardEvent) {
     if (viewing !== null || dialog || (e.target as HTMLElement).tagName === "INPUT") return;
     if ((e.ctrlKey || e.metaKey) && e.key === "a") {
@@ -106,14 +116,22 @@
         {/if}
         <button onclick={unmess} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere">Unmess</button>
         <button onclick={() => store.scan()} disabled={!!store.task} title="Rileggi la cartella (F5)">Aggiorna</button>
+        <div class="sort">
+          <select aria-label="Ordina per" title="Ordina per" value={store.sort.by} onchange={(e) => store.setSort({ ...store.sort, by: e.currentTarget.value as Sort["by"] })}>
+            {#each Object.entries(orders) as [by, [name]] (by)}<option value={by}>{name}</option>{/each}
+          </select>
+          <button aria-label={`${order}. Inverti l'ordine`} title={`${order}. Clic per invertire`} onclick={() => store.setSort({ ...store.sort, desc: !store.sort.desc })}>
+            <svg viewBox="0 0 16 16" width="14" height="14" class={{ flip: store.sort.desc }}><path d="M8 13V3M4 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.7" /></svg>
+          </button>
+        </div>
         <input type="range" min="96" max="320" step="8" bind:value={side} aria-label="Dimensione delle miniature" />
       </div>
     {/if}
   </header>
   <div class="body">
     {#if store.photos.length}
-      {#key store.album}
-        <Grid bind:this={grid} photos={store.photos} {side} {selected} onselect={(s) => (selected = s)} onopen={(i) => (viewing = i)} />
+      {#key `${store.album}/${store.sort.by}/${store.sort.desc}`}
+        <Grid bind:this={grid} photos={store.sorted} grouped={store.sort.by === "date"} {side} {selected} onselect={(s) => (selected = s)} onopen={open} />
       {/key}
     {:else if !store.task}
       <div class="empty">
@@ -125,8 +143,8 @@
   </div>
 </section>
 
-{#if viewing !== null && store.photos[viewing]}
-  <Viewer photos={store.photos} bind:index={viewing} onclose={() => { const v = viewing!; viewing = null; grid?.scrollTo(v); }} />
+{#if viewing !== null && store.sorted[viewing]}
+  <Viewer photos={store.sorted} bind:index={viewing} onclose={() => { const v = viewing!; viewing = null; grid?.scrollTo(v); }} />
 {/if}
 
 {#if dialog}
@@ -153,7 +171,14 @@
   header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 20px; min-height: 68px; border-bottom: 1px solid var(--line); }
   .title { min-width: 0; }
   .tools { display: flex; align-items: center; gap: 8px; flex: none; }
+  .sort { display: flex; }
+  .sort select { border-radius: var(--radius) 0 0 var(--radius); }
+  .sort button { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; padding: 6px 9px; display: grid; place-items: center; }
+  .flip { rotate: 180deg; }
   .tools input { width: 96px; accent-color: var(--accent); }
+  @media (max-width: 960px) {
+    .tools input { width: 56px; }
+  }
   .end { justify-content: flex-end; margin-top: 6px; }
   .empty { padding: 48px 20px; display: grid; justify-items: start; gap: 10px; max-width: 520px; }
   dialog { width: min(460px, 90vw); overflow: visible; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); padding: 20px; }

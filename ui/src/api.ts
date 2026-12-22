@@ -125,7 +125,17 @@ export interface DiscardReport {
 }
 export type Mode = "copy" | "move";
 
+/** Dove si aprono le foto: finestra di DeMess, programma predefinito di Windows o un altro. */
+export type ViewerChoice = { mode: "internal" } | { mode: "system" } | { mode: "app"; path: string };
+export interface Sort {
+  by: "date" | "name" | "size";
+  desc: boolean;
+}
+
 export const api = {
+  viewer: () => invoke<ViewerChoice>("viewer"),
+  setViewer: (viewer: ViewerChoice) => invoke<void>("set_viewer", { viewer }),
+  openExternal: (id: number, sort: Sort) => invoke<void>("open_external", { id, sort }),
   start: () => invoke<{ open: string | null; recent: string[] }>("start"),
   open: (path: string) => invoke<string>("open_library", { path }),
   scan: () => invoke<ScanReport>("scan"),
