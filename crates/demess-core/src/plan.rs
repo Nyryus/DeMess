@@ -2,9 +2,9 @@
 
 use crate::geo::{self, km, Place};
 use crate::library::{self, FileRec, Found, Library};
-use crate::meta::{self, Meta, Origin};
+use crate::meta::{self, Kind, Meta, Origin};
 use crate::names::{self, ymd};
-use crate::{fsx, Task};
+use crate::{fsx, twins, Task};
 use anyhow::Result;
 use rayon::prelude::*;
 use serde::Serialize;
@@ -48,6 +48,9 @@ pub struct PlanItem {
     pub meta: Meta,
     /// Dove si trova già una copia identica.
     pub duplicate_of: Option<String>,
+    /// La foto della libreria che è già questa. Se `duplicate_of` è vuoto il file è diverso
+    /// ma l'immagine è la stessa, per esempio ricompressa.
+    pub existing: Option<FileRec>,
     /// Nome della cartella di origine, se dice qualcosa sul contenuto.
     pub folder: Option<String>,
 }
@@ -106,6 +109,7 @@ pub fn analyze(lib: &Library, source: Source, task: &Task) -> Result<Plan> {
             collect(lib, paths, &mut plan, task)?;
             if !task.cancelled() {
                 find_duplicates(lib, &mut plan.items, task);
+                find_twins(lib, &mut plan.items, task)?;
             }
         }
     }
@@ -125,6 +129,7 @@ fn from_library(lib: &Library, f: FileRec) -> PlanItem {
         hash: f.hash,
         meta: f.meta,
         duplicate_of: None,
+        existing: None,
         folder: f.album.rsplit('/').find(|p| names::meaningful_folder(p)).map(Into::into),
         album: Some(f.album),
         name: f.name,
@@ -174,6 +179,7 @@ fn collect(lib: &Library, paths: Vec<PathBuf>, plan: &mut Plan, task: &Task) -> 
                         hash,
                         meta,
                         duplicate_of: None,
+        existing: None,
                         folder: source_folder(&f.path, base),
                     })
                     .map_err(|e| format!("{}: {e}", f.path.display())),
@@ -214,11 +220,25 @@ fn source_folder(file: &Path, base: &Path) -> Option<String> {
         .map(Into::into)
 }
 
+/// Stessa immagine in un file diverso.
+fn find_twins(lib: &Library, items: &mut [PlanItem], task: &Task) -> Result<()> {
+    let (at, photos): (Vec<usize>, Vec<twins::Photo>) = items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| i.lib_id.is_none() && i.duplicate_of.is_none() && i.meta.kind == Kind::Photo && !i.meta.cloud_only)
+        .map(|(k, i)| (k, twins::Photo { path: i.path.clone(), hash: i.hash.clone(), meta: i.meta.clone() }))
+        .unzip();
+    for (k, found) in at.into_iter().zip(twins::find(lib, &photos, task)?) {
+        items[k].existing = found;
+    }
+    Ok(())
+}
+
 fn find_duplicates(lib: &Library, items: &mut [PlanItem], task: &Task) {
-    let mut first: HashMap<&str, (PathBuf, String)> = HashMap::new();
+    let mut first: HashMap<&str, (PathBuf, String, Option<&FileRec>)> = HashMap::new();
     let files = lib.list(None);
     for f in files.iter().filter(|f| !f.hash.is_empty()) {
-        first.entry(&f.hash).or_insert_with(|| (lib.abs(&f.rel), f.rel.clone()));
+        first.entry(&f.hash).or_insert_with(|| (lib.abs(&f.rel), f.rel.clone(), Some(f)));
     }
     let hashes: Vec<String> = items.iter().map(|i| i.hash.clone()).collect();
     let mut suspects = vec![];
@@ -227,25 +247,26 @@ fn find_duplicates(lib: &Library, items: &mut [PlanItem], task: &Task) {
             continue;
         }
         match first.get(hashes[i].as_str()) {
-            Some((p, label)) => suspects.push((i, item.path.clone(), p.clone(), label.clone())),
+            Some((p, label, rec)) => suspects.push((i, item.path.clone(), p.clone(), label.clone(), rec.cloned())),
             None => {
-                first.insert(&hashes[i], (item.path.clone(), item.path.display().to_string()));
+                first.insert(&hashes[i], (item.path.clone(), item.path.display().to_string(), None));
             }
         }
     }
     let (total, done) = (suspects.len() as u64, AtomicU64::new(0));
     // L'impronta veloce non basta per dire che due foto sono la stessa: si confronta tutto il contenuto.
-    let confirmed: Vec<(usize, String)> = suspects
+    let confirmed: Vec<(usize, String, Option<FileRec>)> = suspects
         .into_par_iter()
         .filter(|_| !task.cancelled())
-        .filter_map(|(i, a, b, label)| {
+        .filter_map(|(i, a, b, label, rec)| {
             let same = matches!((fsx::full_hash(&a), fsx::full_hash(&b)), (Ok(x), Ok(y)) if x == y);
             task.progress("duplicates", done.fetch_add(1, Ordering::Relaxed) + 1, total);
-            same.then_some((i, label))
+            same.then_some((i, label, rec))
         })
         .collect();
-    for (i, label) in confirmed {
+    for (i, label, rec) in confirmed {
         items[i].duplicate_of = Some(label);
+        items[i].existing = rec;
     }
 }
 
@@ -633,7 +654,8 @@ mod tests {
         }
     }
     fn item(m: Meta) -> PlanItem {
-        PlanItem { path: "x".into(), name: "x".into(), lib_id: None, album: None, size: 0, hash: String::new(), meta: m, duplicate_of: None, folder: None }
+        PlanItem { path: "x".into(), name: "x".into(), lib_id: None, album: None, size: 0, hash: String::new(), meta: m, duplicate_of: None,
+        existing: None, folder: None }
     }
     fn many(n: i64, start: i64, gps: Option<(f64, f64)>) -> Vec<PlanItem> {
         (0..n).map(|i| item(meta(Some(start + i * 60), gps))).collect()

@@ -1,9 +1,11 @@
 //! Prove di Unmess su disco: gruppi, copie esatte, Cestino e ritorno.
 
+mod common;
+
 use demess_core::library::Library;
 use demess_core::similar::{self, Level, Options, SetKind, Unmess};
 use demess_core::{ops, Task};
-use image::{imageops, Rgb, RgbImage};
+use image::imageops;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,32 +35,13 @@ fn world() -> World {
     World { root: tmp.path().join("foto"), tmp }
 }
 
-/// Una scena inventata, vista da un punto un po' diverso (`shift`) e più o meno mossa (`blur`).
-fn shot(w: &World, rel: &str, scene: u32, shift: u32, blur: f32) {
-    let mut x = scene.wrapping_mul(2_654_435_761) | 1;
-    let mut next = |n: u32| {
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        x % n
-    };
-    let mut img = RgbImage::from_pixel(900, 700, Rgb([120, 130, 140]));
-    for _ in 0..170 {
-        let (l, t, a, b) = (next(880), next(680), 10 + next(80), 10 + next(80));
-        let c = Rgb([next(256) as u8, next(256) as u8, next(256) as u8]);
-        for yy in t..(t + b).min(700) {
-            for xx in l..(l + a).min(900) {
-                img.put_pixel(xx, yy, c);
-            }
-        }
-    }
-    let mut view = imageops::crop_imm(&img, 20 + shift, 20 + shift / 2, 800, 600).to_image();
+/// Una scena vista da un punto un po' diverso (`shift`) e più o meno mossa (`blur`).
+fn shot(w: &World, rel: &str, seed: u32, shift: u32, blur: f32) {
+    let mut view = common::scene(seed, shift);
     if blur > 0.0 {
         view = imageops::blur(&view, blur);
     }
-    let p = w.root.join(rel);
-    fs::create_dir_all(p.parent().unwrap()).unwrap();
-    view.save(p).unwrap();
+    common::save(&view, &w.root.join(rel));
 }
 
 fn open(w: &World) -> Library {

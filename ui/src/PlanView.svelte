@@ -1,5 +1,6 @@
 <script lang="ts">
   import AlbumPicker from "./AlbumPicker.svelte";
+  import AlreadyHere from "./AlreadyHere.svelte";
   import { api, type Candidate, type Group, type Mode, type Plan } from "./api";
   import { count, fmtDay, fmtRange, fmtSize } from "./format";
   import { store } from "./store.svelte";
@@ -27,14 +28,16 @@
     plan.groups.map((g) => ({ ...g, key: nextKey++, album: g.candidates[0].album, skip: false, open: false })),
   );
   let selected = $state.raw(new Set<number>());
-  let duplicates = $state(false);
+  /** Foto già presenti in un altro file che l'utente vuole aggiungere lo stesso. */
+  let readd = $state.raw(new Set<number>());
   let mode = $state<Mode>("copy");
 
   const item = (i: number) => plan.items[i];
-  const wanted = (i: number) => duplicates || !item(i).duplicate_of;
+  // Le copie identiche non si aggiungono mai: sarebbero solo spazio sprecato.
+  const wanted = (i: number) => !item(i).duplicate_of && (!item(i).existing || readd.has(i));
   const same = (i: number, album: string) => item(i).album?.toLowerCase() === album.toLowerCase();
   const inside = $derived(plan.items.every((i) => i.lib_id !== null));
-  const dupCount = $derived(plan.items.filter((i) => i.duplicate_of).length);
+  const fresh = $derived(plan.items.filter((_, i) => wanted(i)).length);
   const conflicts = $derived(plan.items.filter((i) => i.meta.conflicting_date !== null).length);
   const chosen = $derived(
     cards.flatMap((c) => (c.skip ? [] : c.items.filter((i) => wanted(i) && !same(i, c.album)).map((i) => ({ item: i, album: c.album })))),
@@ -115,21 +118,21 @@
 <section>
   <header>
     <div>
-      <h1>Dove metto queste foto?</h1>
-      <p class="dim">
-        {count(plan.items.length, "elemento", "elementi")} in {count(cards.filter(size).length, "gruppo", "gruppi")}. Cambia l'album dove serve, poi conferma.
-      </p>
+      {#if fresh}
+        <h1>Dove metto queste foto?</h1>
+        <p class="dim">
+          {count(fresh, "elemento", "elementi")} in {count(cards.filter(size).length, "gruppo", "gruppi")}. Cambia l'album dove serve, poi conferma.
+        </p>
+      {:else}
+        <h1>Queste foto ci sono già</h1>
+        <p class="dim">Non c'è niente di nuovo da aggiungere.</p>
+      {/if}
     </div>
-    <button class="plain" onclick={close} disabled={!!store.task}>Lascia stare</button>
+    {#if fresh}<button class="plain" onclick={close} disabled={!!store.task}>Lascia stare</button>{/if}
   </header>
 
   <div class="list">
-    {#if dupCount}
-      <label class="note">
-        <input type="checkbox" bind:checked={duplicates} />
-        <span>{count(dupCount, "file è già presente ed è escluso", "file sono già presenti e sono esclusi")}. Spunta per aggiungere anche le copie.</span>
-      </label>
-    {/if}
+    <AlreadyHere {plan} bind:readd />
     {#if conflicts}
       <p class="note">
         In {count(conflicts, "foto", "foto")} la data nel nome del file non coincide con quella dei metadati. Ho usato i metadati: le trovi segnate con «data?».
@@ -202,6 +205,8 @@
       <span class="num">{count(selected.size, "selezionata", "selezionate")}</span>
       <div class="pick"><AlbumPicker value="" onpick={regroup} label="Metti le selezionate in" also={targets} /></div>
       <button class="plain" onclick={() => (selected = new Set())}>Deseleziona</button>
+    {:else if !fresh}
+      <button class="primary" onclick={close}>Torna alle foto</button>
     {:else}
       {#if !inside}
         <fieldset>

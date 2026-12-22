@@ -7,6 +7,8 @@
     walk: "Cerco le foto",
     read: "Leggo date e luoghi",
     duplicates: "Controllo le copie",
+    prints: "Imparo a riconoscere le tue foto",
+    twins: "Cerco le foto già presenti",
     group: "Preparo le proposte",
     copy: "Copio e verifico",
     move: "Sposto",
