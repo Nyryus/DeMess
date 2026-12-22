@@ -1,0 +1,32 @@
+name: Prepara
+description: Versione, Node, Rust, NASM e dipendenze npm
+outputs:
+  version:
+    description: Versione dell'app
+    value: ${{ steps.version.outputs.version }}
+  cache-hit:
+    description: true se le dipendenze Rust erano già tutte compilate
+    value: ${{ steps.cache.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    # Maggiore e minore si decidono in tauri.conf.json; l'ultimo numero cresce a ogni unione su main.
+    - name: Versione
+      id: version
+      shell: bash
+      run: node scripts/version.mjs "$(git rev-list --count --first-parent HEAD)" >> "$GITHUB_OUTPUT"
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+    - uses: dtolnay/rust-toolchain@stable
+    - uses: Swatinem/rust-cache@v2
+      id: cache
+    # Senza NASM libjpeg-turbo si compila lo stesso, ma senza SIMD: molto più lenta.
+    - name: NASM
+      shell: pwsh
+      run: |
+        choco install nasm -y --no-progress
+        "C:\Program Files\NASM" >> $env:GITHUB_PATH
+    - run: npm ci
+      shell: pwsh
