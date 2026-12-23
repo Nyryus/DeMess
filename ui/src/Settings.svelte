@@ -36,7 +36,7 @@
       <IconExternal />
       <span>
         Aprila con il visualizzatore predefinito di Windows
-        <small>DeMess gli passa anche le altre foto della cartella. Se poi puoi scorrerle dipende dal programma.</small>
+        <small>Microsoft Foto scorre le altre foto della cartella, in ordine di nome. Con altri programmi dipende da loro.</small>
       </span>
     </label>
     <label>

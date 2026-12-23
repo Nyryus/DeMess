@@ -53,6 +53,8 @@
     } else if (e.key === "Escape" && open) {
       open = false;
       text = value;
+      // Chiude solo l'elenco, non la finestra che lo contiene.
+      e.preventDefault();
       e.stopPropagation();
     }
   }

@@ -1,13 +1,25 @@
 <script lang="ts">
-  import { api, photoUrl, type Photo } from "./api";
+  import type { Snippet } from "svelte";
+  import { api, photoUrl, type Viewable } from "./api";
   import { fmtDay, fmtSize, fmtTime } from "./format";
   import { IconAlbum, IconAlbumOpen, IconCamera, IconDate, IconExternal, IconFile, IconNext, IconPlace, IconPrevious, IconTag, IconX } from "./icons";
   import { store } from "./store.svelte";
 
-  let { photos, index = $bindable(), onclose }: { photos: Photo[]; index: number; onclose: () => void } = $props();
+  let {
+    photos,
+    index = $bindable(),
+    onclose,
+    place,
+  }: {
+    photos: Viewable[];
+    index: number;
+    onclose: () => void;
+    /** Al posto dell'album, quando è ancora da scegliere. */
+    place?: Snippet<[Viewable]>;
+  } = $props();
 
   const p = $derived(photos[index]);
-  const url = (q: Photo) => photoUrl("preview", "lib", q.id, q.hash);
+  const url = (q: Viewable) => photoUrl("preview", q.origin ?? "lib", q.id, q.hash);
   let failed = $state("");
   let dialog: HTMLDialogElement;
   $effect(() => dialog.showModal());
@@ -20,7 +32,10 @@
     file_time: "data del file, può essere sbagliata",
   };
   const go = (d: number) => (index = Math.max(0, Math.min(photos.length - 1, index + d)));
+  /** Le frecce tornano a scorrere le foto dopo aver scritto in un campo. */
+  export const focus = () => dialog.focus();
   function key(e: KeyboardEvent) {
+    if ((e.target as HTMLElement).tagName === "INPUT") return;
     const step: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, PageDown: 1, PageUp: -1, Home: -1e9, End: 1e9 };
     if (step[e.key]) {
       go(step[e.key]);
@@ -29,14 +44,14 @@
   }
 </script>
 
-<dialog bind:this={dialog} {onclose} onkeydown={key} aria-label={p.name}>
+<dialog bind:this={dialog} tabindex="-1" {onclose} onkeydown={key} aria-label={p.name}>
   <div class="stage">
     {#if p.meta.cloud_only || failed === p.hash}
       <p class="dim">Anteprima non disponibile. {p.meta.kind === "video" ? "Il video si apre con il programma di Windows." : ""}</p>
     {:else}
       <!-- La miniatura, già pronta, riempie l'attesa dell'anteprima. -->
-      <div class="frame" style:background-image={`url("${photoUrl("thumb", "lib", p.id, p.hash)}")`}>
-        {#key p.id}<img src={url(p)} alt={p.name} onerror={() => (failed = p.hash)} />{/key}
+      <div class="frame" style:background-image={`url("${photoUrl("thumb", p.origin ?? "lib", p.id, p.hash)}")`}>
+        {#key `${p.origin}/${p.id}`}<img src={url(p)} alt={p.name} onerror={() => (failed = p.hash)} />{/key}
       </div>
     {/if}
     {#each [index + 1, index - 1] as n (n)}
@@ -51,6 +66,7 @@
       <button class="plain" onclick={() => dialog.close()}><IconX />Chiudi</button>
     </div>
     <h2>{p.name}</h2>
+    {@render place?.(p)}
     <dl>
       <dt><IconDate />Data</dt>
       <dd>
@@ -70,16 +86,19 @@
       <dt><IconFile />File</dt>
       <dd>{p.meta.width ? `${p.meta.width} × ${p.meta.height}, ` : ""}{fmtSize(p.size)}</dd>
       {#if p.meta.keywords.length}<dt><IconTag />Parole chiave</dt><dd>{p.meta.keywords.join(", ")}</dd>{/if}
-      <dt><IconAlbum />Album</dt>
-      <dd>{p.album || "Da ordinare"}</dd>
+      {#if !place}
+        <dt><IconAlbum />Album</dt>
+        <dd>{p.album || "Da ordinare"}</dd>
+      {/if}
     </dl>
     <button onclick={() => store.openExternal(p)}><IconExternal />Apri con {store.externalName}</button>
-    <button onclick={() => api.reveal(p.rel).catch((e) => store.notify(String(e), { error: true }))}><IconAlbumOpen />Mostra in Esplora file</button>
+    <button onclick={() => api.revealPhoto(p.origin ?? "lib", p.id).catch((e) => store.notify(String(e), { error: true }))}><IconAlbumOpen />Mostra in Esplora file</button>
   </aside>
 </dialog>
 
 <style>
   dialog { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--ink); }
+  dialog:focus { outline: none; }
   dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr) 290px; }
   .stage { position: relative; background: #0c0e0d; display: grid; place-items: center; min-height: 0; height: 100vh; }
   .frame { width: 100%; height: 100%; background: center / contain no-repeat; min-height: 0; }

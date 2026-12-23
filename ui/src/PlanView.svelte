@@ -1,11 +1,12 @@
 <script lang="ts">
   import AlbumPicker from "./AlbumPicker.svelte";
   import AlreadyHere from "./AlreadyHere.svelte";
-  import { api, type Candidate, type Group, type Mode, type Plan } from "./api";
+  import { api, type Candidate, type Group, type Mode, type Plan, type Viewable } from "./api";
   import { count, fmtDay, fmtRange, fmtSize } from "./format";
-  import { IconAddFolder, IconAlbum, IconBack, IconMove, IconWarning, IconX } from "./icons";
+  import { IconAddFolder, IconAlbum, IconBack, IconKeep, IconMove, IconWarning, IconX } from "./icons";
   import { store } from "./store.svelte";
   import Thumb from "./Thumb.svelte";
+  import Viewer from "./Viewer.svelte";
 
   let { plan }: { plan: Plan } = $props();
 
@@ -64,15 +65,40 @@
   const visible = (c: Card) => c.items.filter(wanted).slice(0, c.open ? (shown[c.key] ?? STEP) : PREVIEW);
   const size = (c: Card) => c.items.filter(wanted).length;
 
+  /** Foto aperte in grande. L'elenco resta quello di partenza anche se intanto cambiano album. */
+  let viewing = $state.raw<Viewable[]>([]);
+  let at = $state(0);
+  let whole = $state(true);
+  let viewer = $state<Viewer>();
+  const cardOf = (i: number) => cards.find((c) => c.items.includes(i));
+
+  function open(c: Card, i: number) {
+    const list = c.items.filter(wanted);
+    viewing = list.map((id) => ({ ...item(id), origin: "plan", id, album: "" }));
+    at = list.indexOf(i);
+  }
+  function click(c: Card, i: number, e: MouseEvent) {
+    if (e.ctrlKey || e.metaKey || selected.size) toggle(i);
+    else open(c, i);
+  }
+  /** Album scelto guardando una foto in grande, per lei sola o per tutto il suo gruppo. */
+  function place(i: number, album: string) {
+    const c = cardOf(i);
+    if (c && c.album.toLowerCase() !== album.toLowerCase()) {
+      if (whole || size(c) === 1) c.album = album;
+      else regroup(album, new Set([i]));
+    }
+    viewer?.focus();
+  }
+
   function toggle(i: number) {
     const s = new Set(selected);
     if (!s.delete(i)) s.add(i);
     selected = s;
   }
   /** Porta le foto selezionate in un altro album, creando un gruppo se serve. */
-  function regroup(album: string) {
-    const moving = selected;
-    selected = new Set();
+  function regroup(album: string, moving = selected) {
+    selected = new Set([...selected].filter((i) => !moving.has(i)));
     for (const c of cards) c.items = c.items.filter((i) => !moving.has(i));
     const target = cards.find((c) => c.album.toLowerCase() === album.toLowerCase());
     if (target) target.items.push(...moving);
@@ -122,7 +148,7 @@
       {#if fresh}
         <h1>Dove metto queste foto?</h1>
         <p class="dim">
-          {count(fresh, "elemento", "elementi")} in {count(cards.filter(size).length, "gruppo", "gruppi")}. Cambia l'album dove serve, poi conferma.
+          {count(fresh, "elemento", "elementi")} in {count(cards.filter(size).length, "gruppo", "gruppi")}. Clicca una foto per vederla in grande, spuntala per spostarla da sola.
         </p>
       {:else}
         <h1>Queste foto ci sono già</h1>
@@ -133,7 +159,7 @@
   </header>
 
   <div class="list">
-    <AlreadyHere {plan} bind:readd />
+    <AlreadyHere {plan} bind:readd onopen={(list) => { viewing = list; at = 0; }} />
     {#if conflicts}
       <p class="note">
         In {count(conflicts, "foto", "foto")} la data nel nome del file non coincide con quella dei metadati. Ho usato i metadati: le trovi segnate con «data?».
@@ -179,15 +205,20 @@
             <div class={["strip", { open: c.open }]}>
               {#each visible(c) as i (i)}
                 {@const it = item(i)}
-                <button
-                  class={["shot", { on: selected.has(i) }]}
-                  aria-pressed={selected.has(i)}
-                  title={`${it.name}\n${it.meta.taken ? fmtDay(it.meta.taken) : "Senza data"}${it.meta.conflicting_date !== null ? `\nIl nome dice ${fmtDay(it.meta.conflicting_date)}` : ""}`}
-                  onclick={() => toggle(i)}
-                >
-                  <Thumb origin="plan" id={i} hash={it.hash} name={it.name} meta={it.meta} />
-                  {#if it.meta.conflicting_date !== null}<span class="flag">data?</span>{/if}
-                </button>
+                <div class={["shot", { on: selected.has(i) }]}>
+                  <button
+                    class="open"
+                    aria-label={it.name}
+                    title={`${it.name}\n${it.meta.taken ? fmtDay(it.meta.taken) : "Senza data"}${it.meta.conflicting_date !== null ? `\nIl nome dice ${fmtDay(it.meta.conflicting_date)}` : ""}`}
+                    onclick={(e) => click(c, i, e)}
+                  >
+                    <Thumb origin="plan" id={i} hash={it.hash} name={it.name} meta={it.meta} />
+                    {#if it.meta.conflicting_date !== null}<span class="flag">data?</span>{/if}
+                  </button>
+                  <button class="check" role="checkbox" aria-checked={selected.has(i)} aria-label={`Seleziona ${it.name}`} onclick={() => toggle(i)}>
+                    <IconKeep />
+                  </button>
+                </div>
               {/each}
             </div>
             {#if c.open && n > (shown[c.key] ?? STEP)}
@@ -229,6 +260,26 @@
   </footer>
 </section>
 
+{#if viewing.length}
+  <Viewer bind:this={viewer} photos={viewing} bind:index={at} onclose={() => (viewing = [])} place={destination} />
+{/if}
+
+{#snippet destination(p: Viewable)}
+  {@const c = p.origin === "plan" ? cardOf(p.id) : undefined}
+  {#if p.origin !== "plan"}
+    <p class="dest dim">Già in {p.album ? `«${p.album}»` : "Da ordinare"}</p>
+  {:else if c && wanted(p.id)}
+    <div class="dest">
+      <strong>Dove va</strong>
+      <AlbumPicker value={c.album} onpick={(a) => place(p.id, a)} also={targets} />
+      {#if size(c) > 1}
+        <label><input type="radio" bind:group={whole} value={true} /> Tutto il gruppo ({size(c)})</label>
+        <label><input type="radio" bind:group={whole} value={false} /> Solo questa foto</label>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 <style>
   section { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
   header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 20px; min-height: 68px; border-bottom: 1px solid var(--line); }
@@ -247,9 +298,14 @@
   .what { min-width: 0; display: grid; align-content: start; gap: 8px; justify-items: start; }
   .strip { display: flex; gap: 4px; overflow: hidden; width: 100%; padding: 2px; }
   .strip.open { flex-wrap: wrap; }
-  .shot { position: relative; flex: none; width: 104px; height: 104px; padding: 0; border: 0; border-radius: 3px; overflow: hidden; background: var(--panel); white-space: normal; }
-  .shot.on { outline: 3px solid var(--accent); outline-offset: -3px; }
-  .shot.on::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); }
+  .shot { position: relative; flex: none; width: 104px; height: 104px; border-radius: 3px; overflow: hidden; background: var(--panel); }
+  .shot .open { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; white-space: normal; }
+  .shot .open:focus-visible { outline-offset: -3px; }
+  .shot.on::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); }
+  .check { position: absolute; z-index: 1; left: 5px; top: 5px; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid #fff; background: #0007; color: transparent; opacity: 0; }
+  .shot:hover .check, .check:focus-visible, .on .check { opacity: 1; }
+  .on .check { background: var(--accent); color: var(--on-accent); }
+  .dest { display: grid; gap: 6px; margin-bottom: 18px; }
   .flag { position: absolute; left: 5px; bottom: 5px; font-size: 11px; line-height: 1; padding: 3px 5px; border-radius: 3px; background: var(--bad); color: #1b0a05; }
   .warn { color: var(--bad); margin-left: 8px; display: inline-flex; align-items: center; gap: 5px; vertical-align: bottom; }
   footer { display: flex; align-items: center; gap: 16px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--panel); min-height: 60px; }

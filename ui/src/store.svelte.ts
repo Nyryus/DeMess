@@ -1,4 +1,4 @@
-import { api, type Album, type Photo, type Plan, type Progress, type Sort, type Unmess, type UnmessOptions, type ViewerChoice } from "./api";
+import { api, type Album, type Photo, type Viewable, type Plan, type Progress, type Sort, type Unmess, type UnmessOptions, type ViewerChoice } from "./api";
 
 export type View = "library" | "plan" | "history" | "unmess" | "settings";
 
@@ -141,14 +141,16 @@ class Store {
   get externalName() {
     return this.viewer.mode === "app" ? programName(this.viewer.path) : "Windows";
   }
-  #lastOpen = { id: -1, at: 0 };
-  async openExternal(p: Photo) {
+  #lastOpen = { id: "", at: 0 };
+  async openExternal(p: Viewable) {
+    const origin = p.origin ?? "lib";
+    const id = `${origin}/${p.id}`;
     // Un doppio clic non deve aprire due finestre.
     const now = Date.now();
-    if (this.#lastOpen.id === p.id && now - this.#lastOpen.at < 1500) return;
-    this.#lastOpen = { id: p.id, at: now };
+    if (this.#lastOpen.id === id && now - this.#lastOpen.at < 1500) return;
+    this.#lastOpen = { id, at: now };
     try {
-      await api.openExternal(p.id, { ...this.sort });
+      await api.openExternal(origin, p.id, { ...this.sort });
     } catch (e) {
       this.notify(`Non si apre: ${e}`, { error: true });
     }

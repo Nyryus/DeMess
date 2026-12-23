@@ -230,18 +230,46 @@ pub async fn set_viewer(app: AppHandle, viewer: Viewer) -> Res<()> {
     update_settings(&app, |s| s.viewer = viewer).map_err(msg)
 }
 
+/// Da dove viene una foto mostrata: dalla libreria o tra quelle da aggiungere.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    Lib,
+    Plan,
+}
+
+fn file_of(app: &AppHandle, origin: Origin, id: i64) -> Res<PathBuf> {
+    match origin {
+        Origin::Lib => {
+            let lib = library(app)?;
+            let file = lib.get(id).ok_or("la foto non è più nella libreria")?;
+            Ok(lib.abs(&file.rel))
+        }
+        Origin::Plan => {
+            let plan = app.state::<App>().plan.read().unwrap().clone().ok_or("nessuna foto da aggiungere")?;
+            let item = usize::try_from(id).ok().and_then(|i| plan.items.get(i)).ok_or("la foto non è tra quelle da aggiungere")?;
+            Ok(item.path.clone())
+        }
+    }
+}
+
 /// Apre una foto nel programma scelto nelle impostazioni, o in quello predefinito di Windows.
 #[tauri::command]
-pub async fn open_external(app: AppHandle, id: i64, sort: viewer::Sort) -> Res<()> {
-    let lib = library(&app)?;
-    let file = lib.get(id).ok_or("la foto non è più nella libreria")?;
+pub async fn open_external(app: AppHandle, origin: Origin, id: i64, sort: viewer::Sort) -> Res<()> {
+    let file = file_of(&app, origin, id)?;
     let chosen = load_settings(&app).viewer;
-    tauri::async_runtime::spawn_blocking(move || viewer::open(&chosen, &lib.abs(&file.rel), sort))
+    tauri::async_runtime::spawn_blocking(move || viewer::open(&chosen, &file, sort))
         .await
         .map_err(|e| e.to_string())?
 }
 
-/// Mostra una foto o un album in Esplora file.
+/// Mostra una foto in Esplora file.
+#[tauri::command]
+pub async fn reveal_photo(app: AppHandle, origin: Origin, id: i64) -> Res<()> {
+    show(&file_of(&app, origin, id)?).map_err(|e| e.to_string())
+}
+
+/// Mostra un album in Esplora file.
 #[tauri::command]
 pub async fn reveal(app: AppHandle, rel: String) -> Res<()> {
     let lib = library(&app)?;

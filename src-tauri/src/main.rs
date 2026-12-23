@@ -82,6 +82,7 @@ fn main() {
             commands::undo,
             commands::cancel,
             commands::reveal,
+            commands::reveal_photo,
             commands::viewer,
             commands::set_viewer,
             commands::open_external,
