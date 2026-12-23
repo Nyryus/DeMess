@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api } from "./api";
   import { fmtNum } from "./format";
+  import { IconDone, IconStop, IconUndo, IconWarning, IconX } from "./icons";
   import { store } from "./store.svelte";
 
   const phases: Record<string, string> = {
@@ -29,11 +30,12 @@
   {#if store.toast}
     <div class={["card", { error: store.toast.error }]}>
       <div class="line">
-        <span>{store.toast.text}</span>
+        {#if store.toast.error}<IconWarning />{:else}<IconDone />{/if}
+        <span class="text">{store.toast.text}</span>
         {#if store.toast.undo != null}
-          <button class="link" onclick={() => { const b = store.toast!.undo!; store.toast = null; store.undo(b); }}>Annulla</button>
+          <button class="link" onclick={() => { const b = store.toast!.undo!; store.toast = null; store.undo(b); }}><IconUndo />Annulla</button>
         {/if}
-        <button class="plain" aria-label="Chiudi" onclick={() => (store.toast = null)}>✕</button>
+        <button class="plain" aria-label="Chiudi" onclick={() => (store.toast = null)}><IconX /></button>
       </div>
       {#if store.toast.details?.length}
         <details>
@@ -46,12 +48,12 @@
   {#if store.task}
     <div class="card" role="status">
       <div class="line">
-        <span>{p ? (phases[p.phase] ?? store.task) : store.task}</span>
+        <span class="text">{p ? (phases[p.phase] ?? store.task) : store.task}</span>
         {#if p && (p.total || p.done)}
           <span class="num dim">{fmtNum(p.done)}{p.total ? ` di ${fmtNum(p.total)}` : ""}</span>
         {/if}
         <button class="plain" disabled={stopping} onclick={() => { stopping = true; api.cancel(); }}>
-          {stopping ? "Mi fermo" : "Interrompi"}
+          <IconStop />{stopping ? "Mi fermo" : "Interrompi"}
         </button>
       </div>
       <progress max={p?.total || 1} value={p?.total ? p.done : undefined}></progress>
@@ -68,7 +70,9 @@
   .card { pointer-events: auto; width: 100%; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 10px 8px 10px 14px; box-shadow: 0 8px 28px #0006; }
   .error { border-color: var(--bad); }
   .line { display: flex; align-items: center; gap: 12px; }
-  .line > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .line > :global(.lucide) { color: var(--ok); }
+  .error .line > :global(.lucide) { color: var(--bad); }
+  .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   progress { width: calc(100% - 6px); height: 4px; accent-color: var(--accent); margin-top: 8px; }
   details { margin-top: 4px; }
   ul { margin: 6px 0 0; padding-left: 18px; max-height: 180px; overflow: auto; overflow-wrap: anywhere; font-size: 13px; }

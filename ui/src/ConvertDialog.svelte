@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, type ConvertOptions, type Photo } from "./api";
   import { count, fmtSize } from "./format";
+  import { IconConvert } from "./icons";
   import { store } from "./store.svelte";
 
   let { photos, onclose }: { photos: Photo[]; onclose: () => void } = $props();
@@ -99,7 +100,7 @@
     {/if}
     <div class="end">
       <button type="button" onclick={onclose}>Lascia così</button>
-      <button class="primary" disabled={!todo.length || !!store.task}>{todo.length ? `Converti ${count(todo.length, "foto", "foto")}` : "Converti"}</button>
+      <button class="primary" disabled={!todo.length || !!store.task}><IconConvert />{todo.length ? `Converti ${count(todo.length, "foto", "foto")}` : "Converti"}</button>
     </div>
   </form>
 </dialog>

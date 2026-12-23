@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Album } from "./api";
   import { fmtNum, leaf } from "./format";
+  import { IconAddFile, IconAddFolder, IconAlbum, IconAlbumOpen, IconAllPhotos, IconHistory, IconInbox, IconSearch, IconSettings, IconTwist } from "./icons";
   import { store } from "./store.svelte";
 
   let { openFolder, add }: { openFolder: () => void; add: (kind: "files" | "folder") => void } = $props();
@@ -46,30 +47,33 @@
 
 <nav>
   <button class="root" onclick={openFolder} title={`${store.root}\nApri un'altra cartella`} disabled={!!store.task || locked}>
-    <span class="clip">{store.root?.split(/[\\/]/).filter(Boolean).at(-1) ?? store.root}</span>
+    <IconAlbumOpen /><span class="clip">{store.root?.split(/[\\/]/).filter(Boolean).at(-1) ?? store.root}</span>
     <span class="dim">Cambia</span>
   </button>
   <div class="add">
-    <button class="primary" onclick={() => add("folder")} disabled={!!store.task || locked}>Aggiungi cartella</button>
-    <button onclick={() => add("files")} disabled={!!store.task || locked}>File</button>
+    <button class="primary" onclick={() => add("folder")} disabled={!!store.task || locked}><IconAddFolder />Aggiungi cartella</button>
+    <button onclick={() => add("files")} disabled={!!store.task || locked} title="Aggiungi singoli file"><IconAddFile />File</button>
   </div>
   <div class="fixed">
     <button class={["row", { active: active(null) }]} onclick={() => store.select(null)} disabled={locked}>
-      <span>Tutte le foto</span><span class="num dim">{fmtNum(total)}</span>
+      <IconAllPhotos /><span>Tutte le foto</span><span class="num dim">{fmtNum(total)}</span>
     </button>
     {#if loose && size(loose)}
       <button class={["row", { active: active("") }]} onclick={() => store.select("")} disabled={locked}>
-        <span>Da ordinare</span><span class="num todo">{fmtNum(size(loose))}</span>
+        <IconInbox /><span>Da ordinare</span><span class="num todo">{fmtNum(size(loose))}</span>
       </button>
     {/if}
     <button class={["row", { active: store.view === "history" }]} onclick={() => (store.view = "history")} disabled={locked}>
-      <span>Cronologia</span>
+      <IconHistory /><span>Cronologia</span>
     </button>
     <button class={["row", { active: store.view === "settings" }]} onclick={() => (store.view = "settings")} disabled={locked}>
-      <span>Impostazioni</span>
+      <IconSettings /><span>Impostazioni</span>
     </button>
   </div>
-  <input type="text" placeholder="Cerca un album" aria-label="Cerca un album" bind:value={filter} />
+  <div class="search">
+    <IconSearch />
+    <input type="text" placeholder="Cerca un album" aria-label="Cerca un album" bind:value={filter} />
+  </div>
   <div class="tree">
     {#each rows as a (a.path)}
       <div class="line" style:padding-left={`${a.depth * 14}px`}>
@@ -79,13 +83,13 @@
             aria-label={closed[a.path] ? "Espandi" : "Comprimi"}
             onclick={() => (closed[a.path] = !closed[a.path])}
           >
-            <svg viewBox="0 0 10 10" width="10" height="10" class={{ shut: closed[a.path] }}><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
+            <IconTwist class={closed[a.path] ? "shut" : ""} />
           </button>
         {:else}
           <span class="twist"></span>
         {/if}
         <button class={["row", { active: active(a.path) }]} title={a.path} onclick={() => store.select(a.path)} disabled={locked}>
-          <span class="clip">{filter ? a.path : leaf(a.path)}</span>
+          {#if active(a.path)}<IconAlbumOpen />{:else}<IconAlbum />{/if}<span class="clip">{filter ? a.path : leaf(a.path)}</span>
           <span class="num dim">{a.count ? fmtNum(a.count) : ""}</span>
         </button>
       </div>
@@ -106,14 +110,13 @@
     min-height: 0;
     height: 100vh;
   }
-  .root { display: flex; justify-content: space-between; gap: 8px; background: none; border-color: transparent; padding: 4px 8px; font-weight: 600; }
-  .root .dim { font-weight: 400; }
+  .root { display: flex; gap: 8px; background: none; border-color: transparent; padding: 4px 8px; font-weight: 600; }
+  .root .dim { font-weight: 400; margin-left: auto; }
   .add { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
   .fixed { display: grid; }
   .row {
     display: flex;
-    justify-content: space-between;
-    align-items: baseline;
+    justify-content: flex-start;
     gap: 8px;
     flex: 1;
     min-width: 0;
@@ -122,12 +125,19 @@
     border-color: transparent;
     padding: 5px 8px;
   }
+  .row > :global(.lucide), .root > :global(.lucide) { color: var(--dim); }
+  .row.active > :global(.lucide) { color: var(--accent); }
+  .row .num { margin-left: auto; }
   .row:hover:not(:disabled) { background: var(--raised); border-color: transparent; }
   .row.active { background: var(--raised); box-shadow: inset 2px 0 var(--accent); }
   .todo { color: var(--accent); font-weight: 600; }
+  .search { position: relative; }
+  .search > :global(.lucide) { position: absolute; left: 9px; top: 50%; translate: 0 -50%; color: var(--dim); pointer-events: none; }
+  .search input { padding-left: 32px; }
   .tree { overflow-y: auto; flex: 1; min-height: 0; padding-bottom: 12px; }
   .line { display: flex; align-items: center; content-visibility: auto; contain-intrinsic-height: 32px; }
-  .twist { width: 18px; flex: none; padding: 4px; display: grid; place-items: center; }
-  .shut { transform: rotate(-90deg); }
+  .twist { width: 18px; flex: none; padding: 4px 0; }
+  .twist :global(.lucide) { width: 14px; height: 14px; }
+  .twist :global(.shut) { transform: rotate(-90deg); }
   .none { padding: 8px; }
 </style>

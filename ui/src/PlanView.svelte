@@ -3,6 +3,7 @@
   import AlreadyHere from "./AlreadyHere.svelte";
   import { api, type Candidate, type Group, type Mode, type Plan } from "./api";
   import { count, fmtDay, fmtRange, fmtSize } from "./format";
+  import { IconAddFolder, IconAlbum, IconBack, IconMove, IconWarning, IconX } from "./icons";
   import { store } from "./store.svelte";
   import Thumb from "./Thumb.svelte";
 
@@ -128,7 +129,7 @@
         <p class="dim">Non c'è niente di nuovo da aggiungere.</p>
       {/if}
     </div>
-    {#if fresh}<button class="plain" onclick={close} disabled={!!store.task}>Lascia stare</button>{/if}
+    {#if fresh}<button class="plain" onclick={close} disabled={!!store.task}><IconX />Lascia stare</button>{/if}
   </header>
 
   <div class="list">
@@ -155,6 +156,7 @@
             </div>
             <AlbumPicker value={c.album} onpick={(a) => (c.album = a)} also={targets} />
             <p class="state">
+              {#if known.has(c.album.toLowerCase())}<IconAlbum />{:else}<IconAddFolder />{/if}
               {known.has(c.album.toLowerCase()) ? "Album esistente" : "Album nuovo"}{#if c.items.every((i) => same(i, c.album))}: non cambia nulla{/if}
             </p>
             {#each c.candidates.filter((x) => x.album === c.album) as x (x.album)}
@@ -172,7 +174,7 @@
           <div class="what">
             <p>
               {#if c.from !== null}{fmtRange(c.from, c.to)}{:else}Data sconosciuta{/if}{c.place ? `, ${c.place}` : ""}
-              {#if c.uncertain}<span class="warn">Date incerte</span>{/if}
+              {#if c.uncertain}<span class="warn"><IconWarning />Date incerte</span>{/if}
             </p>
             <div class={["strip", { open: c.open }]}>
               {#each visible(c) as i (i)}
@@ -204,9 +206,9 @@
     {#if selected.size}
       <span class="num">{count(selected.size, "selezionata", "selezionate")}</span>
       <div class="pick"><AlbumPicker value="" onpick={regroup} label="Metti le selezionate in" also={targets} /></div>
-      <button class="plain" onclick={() => (selected = new Set())}>Deseleziona</button>
+      <button class="plain" onclick={() => (selected = new Set())}><IconX />Deseleziona</button>
     {:else if !fresh}
-      <button class="primary" onclick={close}>Torna alle foto</button>
+      <button class="primary" onclick={close}><IconBack />Torna alle foto</button>
     {:else}
       {#if !inside}
         <fieldset>
@@ -221,7 +223,7 @@
       {/if}
       <span class="dim num size">{!inside && mode === "copy" ? fmtSize(bytes) : ""}</span>
       <button class="primary" onclick={apply} disabled={!chosen.length || !!store.task}>
-        {inside || mode === "move" ? "Sposta" : "Aggiungi"} {count(chosen.length, "elemento", "elementi")} in {count(albums, "album", "album")}
+        {#if inside || mode === "move"}<IconMove />Sposta{:else}<IconAddFolder />Aggiungi{/if} {count(chosen.length, "elemento", "elementi")} in {count(albums, "album", "album")}
       </button>
     {/if}
   </footer>
@@ -238,7 +240,7 @@
   .kind { display: flex; justify-content: space-between; gap: 8px; }
   .kind label { color: var(--dim); }
   .skip .what, .skip .where > :not(.kind) { opacity: 0.35; }
-  .state { color: var(--ok); }
+  .state { color: var(--ok); display: flex; align-items: center; gap: 7px; }
   .why { margin: 0; padding-left: 16px; color: var(--dim); }
   .others { display: flex; flex-wrap: wrap; gap: 4px 12px; }
   .others button { white-space: normal; text-align: left; }
@@ -249,7 +251,7 @@
   .shot.on { outline: 3px solid var(--accent); outline-offset: -3px; }
   .shot.on::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); }
   .flag { position: absolute; left: 5px; bottom: 5px; font-size: 11px; line-height: 1; padding: 3px 5px; border-radius: 3px; background: var(--bad); color: #1b0a05; }
-  .warn { color: var(--bad); margin-left: 8px; }
+  .warn { color: var(--bad); margin-left: 8px; display: inline-flex; align-items: center; gap: 5px; vertical-align: bottom; }
   footer { display: flex; align-items: center; gap: 16px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--panel); min-height: 60px; }
   footer .primary, footer .plain { margin-left: 0; }
   .pick { flex: 1; max-width: 380px; }

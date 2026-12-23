@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { IconAddFolder, IconAlbum } from "./icons";
   import { store } from "./store.svelte";
 
   /** Campo per scegliere un album esistente o scriverne uno nuovo. */
@@ -77,11 +78,11 @@
     <ul {id} role="listbox">
       {#if typed && isNew}
         <li role="option" aria-selected={cursor < 0} class={{ on: cursor < 0 }} onpointerdown={(e) => { e.preventDefault(); choose(text); }}>
-          Crea «{text.trim()}»
+          <IconAddFolder />Crea «{text.trim()}»
         </li>
       {/if}
       {#each matches as m, i (m)}
-        <li role="option" aria-selected={cursor === i} class={{ on: cursor === i }} onpointerdown={(e) => { e.preventDefault(); choose(m); }}>{m}</li>
+        <li role="option" aria-selected={cursor === i} class={{ on: cursor === i }} onpointerdown={(e) => { e.preventDefault(); choose(m); }}><IconAlbum />{m}</li>
       {/each}
     </ul>
   {/if}
@@ -90,6 +91,7 @@
 <style>
   .picker { position: relative; min-width: 0; }
   ul { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 2px); margin: 0; padding: 4px; list-style: none; max-height: 240px; overflow: auto; background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px #0007; }
-  li { padding: 6px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
+  li { display: flex; gap: 8px; padding: 6px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
+  li > :global(.lucide) { margin-top: 2px; opacity: 0.7; }
   li:hover, li.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 </style>
