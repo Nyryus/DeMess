@@ -15,6 +15,7 @@
     compare: "Confronto le foto",
     quality: "Cerco la più riuscita",
     trash: "Sposto nel Cestino",
+    convert: "Converto e verifico",
     undo: "Annullo",
   };
   const p = $derived(store.progress);

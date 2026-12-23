@@ -1,4 +1,5 @@
 use crate::App;
+use demess_core::convert::{self, ConvertReport};
 use demess_core::library::{AlbumInfo, FileRec, Library, ScanReport};
 use demess_core::ops::{self, ApplyReport, Assignment, DiscardReport, HistoryEntry, Mode, UndoReport};
 use demess_core::plan::{self, Plan, Source};
@@ -182,6 +183,13 @@ pub async fn unmess(app: AppHandle, ids: Vec<i64>, options: similar::Options) ->
 pub async fn discard(app: AppHandle, ids: Vec<i64>) -> Res<DiscardReport> {
     let lib = library(&app)?;
     long(app, move |_, task| ops::discard(&lib, &ids, task)).await
+}
+
+/// Converte le foto indicate in un altro formato, dopo aver verificato ogni file nuovo.
+#[tauri::command]
+pub async fn convert(app: AppHandle, ids: Vec<i64>, options: convert::Options) -> Res<ConvertReport> {
+    let lib = library(&app)?;
+    long(app, move |_, task| convert::run(&lib, &ids, options, task)).await
 }
 
 #[tauri::command]

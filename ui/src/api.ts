@@ -123,6 +123,21 @@ export interface DiscardReport {
   errors: string[];
   cancelled: boolean;
 }
+export interface ConvertOptions {
+  target: "jxl" | "jpg" | "png";
+  quality: number;
+  keep: boolean;
+}
+export interface ConvertReport {
+  batch: number | null;
+  converted: number;
+  exact: number;
+  before: number;
+  after: number;
+  larger: number;
+  skipped: string[];
+  cancelled: boolean;
+}
 export type Mode = "copy" | "move";
 
 /** Dove si aprono le foto: finestra di DeMess, programma predefinito di Windows o un altro. */
@@ -149,6 +164,7 @@ export const api = {
   move: (ids: number[], album: string) => invoke<ApplyReport>("move_to_album", { ids, album }),
   unmess: (ids: number[], options: UnmessOptions) => invoke<Unmess>("unmess", { ids, options }),
   trash: (ids: number[]) => invoke<DiscardReport>("discard", { ids }),
+  convert: (ids: number[], options: ConvertOptions) => invoke<ConvertReport>("convert", { ids, options }),
   createAlbum: (name: string) => invoke<string>("create_album", { name }),
   renameAlbum: (from: string, to: string) => invoke<void>("rename_album", { from, to }),
   history: () => invoke<HistoryEntry[]>("history"),

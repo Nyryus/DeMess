@@ -4,7 +4,7 @@ use crate::fsx;
 use crate::library::{examine, mtime_ms, Found, Library};
 use crate::meta::{self, Meta};
 use crate::plan::{sidecar_names, Plan};
-use crate::{trash, Task};
+use crate::{convert, trash, Task};
 use anyhow::{bail, Context, Result};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -104,7 +104,7 @@ pub fn move_to_album(lib: &Library, ids: &[i64], album: &str, task: &Task) -> Re
     transfer(lib, list, Mode::Move, task)
 }
 
-fn lower_names(dir: &Path) -> HashSet<String> {
+pub(crate) fn lower_names(dir: &Path) -> HashSet<String> {
     let entries = fs::read_dir(dir).into_iter().flatten().flatten();
     entries.map(|e| e.file_name().to_string_lossy().to_lowercase()).collect()
 }
@@ -294,7 +294,7 @@ fn transfer(lib: &Library, mut list: Vec<Transfer>, mode: Mode, task: &Task) -> 
     Ok(report)
 }
 
-fn text(p: &Path) -> Result<&str> {
+pub(crate) fn text(p: &Path) -> Result<&str> {
     p.to_str().with_context(|| format!("nome non leggibile: {}", p.display()))
 }
 
@@ -498,7 +498,8 @@ pub fn history(lib: &Library) -> Result<Vec<HistoryEntry>> {
     let db = lib.db.lock().unwrap();
     let mut q = db.prepare(
         "SELECT b.id, b.at, b.label, b.undone,
-            (SELECT COUNT(*) FROM ops o WHERE o.batch=b.id AND o.done=1 AND o.kind<>'mkdir')
+            (SELECT CASE WHEN SUM(o.kind='convert')>0 THEN SUM(o.kind='convert') ELSE COUNT(*) END
+             FROM ops o WHERE o.batch=b.id AND o.done=1 AND o.kind<>'mkdir')
          FROM batches b ORDER BY b.id DESC LIMIT 200",
     )?;
     let rows = q.query_map([], |r| {
@@ -520,6 +521,10 @@ pub fn undo(lib: &Library, batch: i64, task: &Task) -> Result<UndoReport> {
         let rows = q.query_map([batch], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
+    // Foto convertite senza perdere nulla: si rifanno dal file nuovo anche se il Cestino è stato svuotato.
+    let converting = ops.iter().any(|o| o.0 == "convert");
+    let rebuildable: HashSet<String> =
+        ops.iter().filter(|o| convert::can_rebuild(&o.0, Path::new(&o.2), o.3.as_deref())).map(|o| o.1.clone()).collect();
     let mut report = UndoReport::default();
     let rel = |p: &Path| -> Option<String> {
         Some(p.strip_prefix(&lib.root).ok()?.iter().map(|c| c.to_string_lossy()).collect::<Vec<_>>().join("/"))
@@ -568,7 +573,21 @@ pub fn undo(lib: &Library, batch: i64, task: &Task) -> Result<UndoReport> {
                     gone.extend(rel(&d).and_then(|r| by_rel.get(&r)));
                 }
             }
+            "convert" => match convert::undo_one(&s, &d, hash.as_deref()) {
+                Ok(true) => {
+                    report.restored += 1;
+                    let (Some(from), Some(to)) = (rel(&d), rel(&s)) else { continue };
+                    // Se si erano tenuti entrambi, l'originale è già nell'indice.
+                    if by_rel.contains_key(&to) { gone.extend(by_rel.get(&from)) } else { moved.push((from, to)) }
+                    back.push(s);
+                }
+                Ok(false) => {}
+                Err(e) => report.skipped.push(e.to_string()),
+            },
             "trash" => {
+                if !s.exists() && !d.exists() && rebuildable.contains(&src) {
+                    continue;
+                }
                 if s.exists() {
                     // Mai arrivato nel Cestino, oppure già ripristinato a mano.
                     if !dst.is_empty() && d.exists() {
@@ -580,7 +599,7 @@ pub fn undo(lib: &Library, batch: i64, task: &Task) -> Result<UndoReport> {
                     report.skipped.push(format!("{}: non è più nel Cestino", s.display()));
                 } else if let Err(e) = trash::restore(&d, &s) {
                     report.skipped.push(format!("{}: {e}", s.display()));
-                } else {
+                } else if !converting {
                     report.restored += 1;
                     if meta::kind_of(&s).is_some() {
                         back.push(s);
