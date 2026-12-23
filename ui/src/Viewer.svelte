@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, photoUrl, type Photo } from "./api";
   import { fmtDay, fmtSize, fmtTime } from "./format";
+  import { IconAlbum, IconAlbumOpen, IconCamera, IconDate, IconExternal, IconFile, IconNext, IconPlace, IconPrevious, IconTag, IconX } from "./icons";
   import { store } from "./store.svelte";
 
   let { photos, index = $bindable(), onclose }: { photos: Photo[]; index: number; onclose: () => void } = $props();
@@ -41,17 +42,17 @@
     {#each [index + 1, index - 1] as n (n)}
       {#if photos[n] && !photos[n].meta.cloud_only}<link rel="preload" as="image" href={url(photos[n])} />{/if}
     {/each}
-    <button class="nav prev" aria-label="Precedente" disabled={index === 0} onclick={() => go(-1)}>‹</button>
-    <button class="nav next" aria-label="Successiva" disabled={index === photos.length - 1} onclick={() => go(1)}>›</button>
+    <button class="nav prev" aria-label="Precedente" disabled={index === 0} onclick={() => go(-1)}><IconPrevious /></button>
+    <button class="nav next" aria-label="Successiva" disabled={index === photos.length - 1} onclick={() => go(1)}><IconNext /></button>
   </div>
   <aside>
     <div class="bar">
       <span class="dim num">{index + 1} di {photos.length}</span>
-      <button class="plain" onclick={() => dialog.close()}>Chiudi</button>
+      <button class="plain" onclick={() => dialog.close()}><IconX />Chiudi</button>
     </div>
     <h2>{p.name}</h2>
     <dl>
-      <dt>Data</dt>
+      <dt><IconDate />Data</dt>
       <dd>
         {#if p.meta.taken != null}
           {fmtDay(p.meta.taken)}{p.meta.exact_time ? `, ${fmtTime(p.meta.taken)}` : ""}
@@ -62,18 +63,18 @@
         {:else}Sconosciuta{/if}
       </dd>
       {#if p.meta.lat != null && p.meta.lon != null}
-        <dt>Luogo</dt>
+        <dt><IconPlace />Luogo</dt>
         <dd>{p.meta.place ?? ""}<span class="dim num">{p.meta.lat.toFixed(4)}, {p.meta.lon.toFixed(4)}</span></dd>
       {/if}
-      {#if p.meta.camera}<dt>Scattata con</dt><dd>{p.meta.camera}</dd>{/if}
-      <dt>File</dt>
+      {#if p.meta.camera}<dt><IconCamera />Scattata con</dt><dd>{p.meta.camera}</dd>{/if}
+      <dt><IconFile />File</dt>
       <dd>{p.meta.width ? `${p.meta.width} × ${p.meta.height}, ` : ""}{fmtSize(p.size)}</dd>
-      {#if p.meta.keywords.length}<dt>Parole chiave</dt><dd>{p.meta.keywords.join(", ")}</dd>{/if}
-      <dt>Album</dt>
+      {#if p.meta.keywords.length}<dt><IconTag />Parole chiave</dt><dd>{p.meta.keywords.join(", ")}</dd>{/if}
+      <dt><IconAlbum />Album</dt>
       <dd>{p.album || "Da ordinare"}</dd>
     </dl>
-    <button onclick={() => store.openExternal(p)}>Apri con {store.externalName}</button>
-    <button onclick={() => api.reveal(p.rel).catch((e) => store.notify(String(e), { error: true }))}>Mostra in Esplora file</button>
+    <button onclick={() => store.openExternal(p)}><IconExternal />Apri con {store.externalName}</button>
+    <button onclick={() => api.reveal(p.rel).catch((e) => store.notify(String(e), { error: true }))}><IconAlbumOpen />Mostra in Esplora file</button>
   </aside>
 </dialog>
 
@@ -83,7 +84,8 @@
   .stage { position: relative; background: #0c0e0d; display: grid; place-items: center; min-height: 0; height: 100vh; }
   .frame { width: 100%; height: 100%; background: center / contain no-repeat; min-height: 0; }
   img { width: 100%; height: 100%; object-fit: contain; display: block; }
-  .nav { position: absolute; top: 50%; translate: 0 -50%; width: 44px; height: 64px; font-size: 30px; line-height: 1; padding: 0; background: #0008; color: #fff; border-color: transparent; }
+  .nav { position: absolute; top: 50%; translate: 0 -50%; width: 44px; height: 64px; padding: 0; background: #0008; color: #fff; border-color: transparent; }
+  .nav > :global(.lucide) { width: 28px; height: 28px; }
   .nav:disabled { opacity: 0; }
   .prev { left: 10px; }
   .next { right: 10px; }
@@ -91,9 +93,9 @@
   .bar { display: flex; justify-content: space-between; align-items: center; }
   h2 { font-size: 15px; margin: 14px 0; overflow-wrap: anywhere; }
   dl { margin: 0 0 20px; }
-  dt { color: var(--dim); font-size: 13px; }
-  dd { margin: 0 0 12px; overflow-wrap: anywhere; }
+  dt { color: var(--dim); font-size: 13px; display: flex; align-items: center; gap: 7px; }
+  dd { margin: 0 0 12px 23px; overflow-wrap: anywhere; }
   dd span { display: block; font-size: 13px; }
-  aside > button { display: block; width: 100%; margin-bottom: 8px; }
+  aside > button { width: 100%; margin-bottom: 8px; }
   .warn { color: var(--bad); }
 </style>

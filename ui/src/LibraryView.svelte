@@ -4,6 +4,7 @@
   import { albumTitle, count, fmtRange } from "./format";
   import ConvertDialog from "./ConvertDialog.svelte";
   import Grid from "./Grid.svelte";
+  import { IconAddFolder, IconAlbumOpen, IconAscending, IconConvert, IconDescending, IconMove, IconPropose, IconRefresh, IconRename, IconSize, IconUnmess, IconX } from "./icons";
   import { store } from "./store.svelte";
   import Viewer from "./Viewer.svelte";
 
@@ -95,11 +96,11 @@
     {#if selected.size}
       <h1 class="num">{count(selected.size, "selezionata", "selezionate")}</h1>
       <div class="tools">
-        <button class="primary" onclick={() => { target = ""; dialog = "move"; }} disabled={!!store.task}>Sposta in un album</button>
-        <button onclick={propose} disabled={!!store.task}>Proponi dove metterle</button>
-        <button onclick={unmess} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere">Unmess</button>
-        <button onclick={() => (dialog = "convert")} disabled={!!store.task || !store.photos.length} title="Passa a JPEG XL per risparmiare spazio, o torna a JPG">Converti</button>
-        <button class="plain" onclick={() => (selected = new Set())}>Deseleziona</button>
+        <button class="primary" onclick={() => { target = ""; dialog = "move"; }} disabled={!!store.task}><IconMove />Sposta in un album</button>
+        <button onclick={propose} disabled={!!store.task}><IconPropose />Proponi dove metterle</button>
+        <button onclick={unmess} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere"><IconUnmess />Unmess</button>
+        <button onclick={() => (dialog = "convert")} disabled={!!store.task || !store.photos.length} title="Passa a JPEG XL per risparmiare spazio, o torna a JPG"><IconConvert />Converti</button>
+        <button class="plain" onclick={() => (selected = new Set())}><IconX />Deseleziona</button>
       </div>
     {:else}
       <div class="title">
@@ -110,24 +111,27 @@
       </div>
       <div class="tools">
         {#if store.album === "" && store.photos.length}
-          <button class="primary" onclick={propose} disabled={!!store.task}>Proponi dove metterle</button>
+          <button class="primary" onclick={propose} disabled={!!store.task}><IconPropose />Proponi dove metterle</button>
         {:else if store.album}
-          <button onclick={propose} disabled={!!store.task || !store.photos.length}>Proponi dove metterle</button>
-          <button onclick={() => { target = store.album!; dialog = "rename"; }} disabled={!!store.task}>Rinomina</button>
-          <button onclick={() => api.reveal(store.album!).catch((e) => store.notify(String(e), { error: true }))}>Esplora file</button>
+          <button onclick={propose} disabled={!!store.task || !store.photos.length}><IconPropose />Proponi dove metterle</button>
+          <button onclick={() => { target = store.album!; dialog = "rename"; }} disabled={!!store.task} title="Rinomina album" aria-label="Rinomina"><IconRename /><span class="wide">Rinomina</span></button>
+          <button onclick={() => api.reveal(store.album!).catch((e) => store.notify(String(e), { error: true }))} title="Mostra in Esplora file" aria-label="Esplora file"><IconAlbumOpen /><span class="wide">Esplora file</span></button>
         {/if}
-        <button onclick={unmess} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere">Unmess</button>
-        <button onclick={() => (dialog = "convert")} disabled={!!store.task || !store.photos.length} title="Passa a JPEG XL per risparmiare spazio, o torna a JPG">Converti</button>
-        <button onclick={() => store.scan()} disabled={!!store.task} title="Rileggi la cartella (F5)">Aggiorna</button>
+        <button onclick={unmess} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere"><IconUnmess />Unmess</button>
+        <button onclick={() => (dialog = "convert")} disabled={!!store.task || !store.photos.length} title="Passa a JPEG XL per risparmiare spazio, o torna a JPG"><IconConvert />Converti</button>
+        <button onclick={() => store.scan()} disabled={!!store.task} title="Rileggi la cartella (F5)" aria-label="Aggiorna"><IconRefresh /><span class="wide">Aggiorna</span></button>
         <div class="sort">
           <select aria-label="Ordina per" title="Ordina per" value={store.sort.by} onchange={(e) => store.setSort({ ...store.sort, by: e.currentTarget.value as Sort["by"] })}>
             {#each Object.entries(orders) as [by, [name]] (by)}<option value={by}>{name}</option>{/each}
           </select>
           <button aria-label={`${order}. Inverti l'ordine`} title={`${order}. Clic per invertire`} onclick={() => store.setSort({ ...store.sort, desc: !store.sort.desc })}>
-            <svg viewBox="0 0 16 16" width="14" height="14" class={{ flip: store.sort.desc }}><path d="M8 13V3M4 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.7" /></svg>
+            {#if store.sort.desc}<IconDescending />{:else}<IconAscending />{/if}
           </button>
         </div>
-        <input type="range" min="96" max="320" step="8" bind:value={side} aria-label="Dimensione delle miniature" />
+        <label class="size" title="Dimensione delle miniature">
+          <IconSize />
+          <input type="range" min="96" max="320" step="8" bind:value={side} aria-label="Dimensione delle miniature" />
+        </label>
       </div>
     {/if}
   </header>
@@ -140,7 +144,7 @@
       <div class="empty">
         <p>Qui non ci sono ancora foto.</p>
         <p class="dim">Trascinale in questa finestra, oppure scegli una cartella: DeMess ti propone in quali album metterle.</p>
-        <button class="primary" onclick={() => add("folder")}>Aggiungi cartella</button>
+        <button class="primary" onclick={() => add("folder")}><IconAddFolder />Aggiungi cartella</button>
       </div>
     {/if}
   </div>
@@ -165,23 +169,27 @@
       {/if}
       <div class="tools end">
         <button type="button" onclick={() => (dialog = null)}>Lascia così</button>
-        <button class="primary" disabled={!target.trim()}>{dialog === "move" ? "Sposta" : "Rinomina"}</button>
+        <button class="primary" disabled={!target.trim()}>{#if dialog === "move"}<IconMove />Sposta{:else}<IconRename />Rinomina{/if}</button>
       </div>
     </form>
   </dialog>
 {/if}
 
 <style>
-  section { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  section { height: 100%; container-type: inline-size; display: grid; grid-template-rows: auto minmax(0, 1fr); }
   header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 12px 20px; min-height: 68px; border-bottom: 1px solid var(--line); }
   .title { flex: 1 1 180px; min-width: 0; }
   .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .sort { display: flex; }
   .sort select { border-radius: var(--radius) 0 0 var(--radius); }
-  .sort button { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; padding: 6px 9px; display: grid; place-items: center; }
-  .flip { rotate: 180deg; }
+  .sort button { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; padding: 6px 9px; }
+  .size { display: flex; align-items: center; gap: 6px; color: var(--dim); }
   .tools input { width: 96px; accent-color: var(--accent); }
-  @media (max-width: 960px) {
+  /* Dove non c'è posto restano le icone, con il nome nel suggerimento. */
+  @container (max-width: 1110px) {
+    .wide { display: none; }
+  }
+  @container (max-width: 700px) {
     .tools input { width: 56px; }
   }
   .end { justify-content: flex-end; margin-top: 6px; }

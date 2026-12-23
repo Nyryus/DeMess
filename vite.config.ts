@@ -6,5 +6,6 @@ export default defineConfig({
   plugins: [svelte()],
   clearScreen: false,
   server: { port: 5173, strictPort: true },
-  build: { target: "es2022", outDir: "dist", emptyOutDir: true },
+  // Le licenze delle librerie usate nell'interfaccia viaggiano con l'app.
+  build: { target: "es2022", outDir: "dist", emptyOutDir: true, license: { fileName: "licenze.md" } },
 });

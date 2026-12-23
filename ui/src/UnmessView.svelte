@@ -3,6 +3,7 @@
   import { api, photoUrl, type Photo, type SimilarSet, type Unmess } from "./api";
   import ComparePane, { type Zoom } from "./ComparePane.svelte";
   import { count, fmtNum, fmtRange, fmtSize } from "./format";
+  import { IconBack, IconFinish, IconKeepAll, IconTrash, IconX } from "./icons";
   import { store } from "./store.svelte";
   import Thumb from "./Thumb.svelte";
 
@@ -168,7 +169,7 @@
           {#each Object.entries(levels) as [v, t] (v)}<option value={v}>{t}</option>{/each}
         </select>
       </label>
-      <button onclick={() => store.closeUnmess()} disabled={!!store.task}>Esci senza modifiche</button>
+      <button onclick={() => store.closeUnmess()} disabled={!!store.task}><IconX />Esci senza modifiche</button>
     </div>
   </header>
 
@@ -242,27 +243,27 @@
 
   <footer>
     {#if set}
-      <button onclick={() => open(current - 1)} disabled={current === 0} title="Backspace">Indietro</button>
-      <button onclick={keepAll} title="T">Tieni tutte</button>
+      <button onclick={() => open(current - 1)} disabled={current === 0} title="Backspace"><IconBack />Indietro</button>
+      <button onclick={keepAll} title="T"><IconKeepAll />Tieni tutte</button>
       <button class="primary" onclick={confirm} title="Invio">
-        {drop[current].size ? `Scarta ${drop[current].size} e continua` : "Tieni tutte e continua"}
+        {#if drop[current].size}<IconTrash />Scarta {drop[current].size} e continua{:else}<IconKeepAll />Tieni tutte e continua{/if}
       </button>
       {#if drop[current].size === set.shots.length}<span class="bad">Così non resta nessuna foto del gruppo</span>{/if}
       {#if set.kind === "copies" && copiesLeft > 1}
-        <button class="push" onclick={confirmCopies}>Accetta per tutti i {fmtNum(copiesLeft)} gruppi di copie</button>
+        <button class="push" onclick={confirmCopies}><IconKeepAll />Accetta per tutti i {fmtNum(copiesLeft)} gruppi di copie</button>
       {:else}
         <span class="keys dim">
           <kbd>1</kbd>–<kbd>9</kbd> tieni o scarta <kbd>S</kbd> tieni solo questa <kbd>Z</kbd> ingrandisci <kbd>Invio</kbd> continua
         </span>
       {/if}
-      <button class="end" onclick={() => open(sets.length)}>Concludi{discarded.length ? ` (${fmtNum(discarded.length)})` : ""}</button>
+      <button class="end" onclick={() => open(sets.length)}><IconFinish />Concludi{discarded.length ? ` (${fmtNum(discarded.length)})` : ""}</button>
     {:else}
-      {#if sets.length}<button onclick={() => open(sets.length - 1)}>Indietro</button>{/if}
+      {#if sets.length}<button onclick={() => open(sets.length - 1)}><IconBack />Indietro</button>{/if}
       {#if discarded.length}
         <span class="num push">{count(discarded.length, "file", "file")}, {fmtSize(bytes)}</span>
-        <button class="primary" onclick={finish} disabled={!!store.task}>Sposta nel Cestino</button>
+        <button class="primary" onclick={finish} disabled={!!store.task}><IconTrash />Sposta nel Cestino</button>
       {:else}
-        <button class="primary push" onclick={() => store.closeUnmess()}>Torna alle foto</button>
+        <button class="primary push" onclick={() => store.closeUnmess()}><IconBack />Torna alle foto</button>
       {/if}
     {/if}
   </footer>

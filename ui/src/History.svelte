@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, type HistoryEntry } from "./api";
   import { fmtMoment } from "./format";
+  import { IconUndo } from "./icons";
   import { store } from "./store.svelte";
 
   let entries = $state.raw<HistoryEntry[] | null>(null);
@@ -28,7 +29,7 @@
           {#if e.undone}
             <span class="dim">Annullata</span>
           {:else}
-            <button onclick={() => undo(e.id)} disabled={!!store.task}>Annulla</button>
+            <button onclick={() => undo(e.id)} disabled={!!store.task}><IconUndo />Annulla</button>
           {/if}
         </li>
       {/each}

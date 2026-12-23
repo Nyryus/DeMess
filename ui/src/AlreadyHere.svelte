@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Photo, Plan, PlanItem } from "./api";
   import { count, fmtSize } from "./format";
+  import { IconCopies } from "./icons";
   import Thumb from "./Thumb.svelte";
 
   let { plan, readd = $bindable() }: { plan: Plan; readd: Set<number> } = $props();
@@ -38,7 +39,7 @@
 
 {#if identical.length}
   <section class="notice">
-    <h2>{count(identical.length, "file è già nella tua libreria: non lo aggiungo", "file sono già nella tua libreria: non li aggiungo")}</h2>
+    <h2><IconCopies />{count(identical.length, "file è già nella tua libreria: non lo aggiungo", "file sono già nella tua libreria: non li aggiungo")}</h2>
     <p class="dim">Il contenuto è identico. Gli originali restano dove sono.</p>
     {#each places as [album, list] (album)}
       <details>
@@ -60,7 +61,7 @@
 
 {#if twins.length}
   <section class="notice">
-    <h2>{count(twins.length, "foto sembra già presente in un altro file: non la aggiungo", "foto sembrano già presenti in un altro file: non le aggiungo")}</h2>
+    <h2><IconCopies />{count(twins.length, "foto sembra già presente in un altro file: non la aggiungo", "foto sembrano già presenti in un altro file: non le aggiungo")}</h2>
     <p class="dim">L'immagine è la stessa, ma il file è diverso: per esempio è stata ricompressa. Se quella nuova è migliore puoi aggiungerla lo stesso.</p>
     <ul>
       {#each twins.slice(0, shown) as { it, i } (i)}
@@ -93,7 +94,8 @@
 
 <style>
   .notice { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 8px; background: var(--panel); display: grid; gap: 6px; }
-  h2 { font-size: 16px; font-weight: 600; }
+  h2 { font-size: 16px; font-weight: 600; display: flex; gap: 9px; }
+  h2 > :global(.lucide) { width: 18px; height: 18px; margin-top: 3px; color: var(--accent); }
   summary { cursor: pointer; padding: 2px 0; overflow-wrap: anywhere; }
   .strip { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 0; }
   .shot { position: relative; width: 84px; height: 84px; overflow: hidden; border-radius: 4px; }

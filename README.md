@@ -33,4 +33,4 @@ cargo run --release -p demess-core --example groups -- <cartella>  # prova Unmes
 | `src-tauri` | Finestra Tauri e comandi che collegano motore e interfaccia |
 | `ui` | Interfaccia in Svelte |
 
-JPEG XL usa [libjxl](https://github.com/libjxl/libjxl) (BSD). I nomi dei luoghi vengono da [GeoNames](https://www.geonames.org) (CC BY 4.0).
+JPEG XL usa [libjxl](https://github.com/libjxl/libjxl) (BSD). I nomi dei luoghi vengono da [GeoNames](https://www.geonames.org) (CC BY 4.0). Le icone sono di [Lucide](https://lucide.dev) (ISC).

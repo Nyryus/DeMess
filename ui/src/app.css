@@ -43,6 +43,10 @@ button {
   cursor: pointer;
   white-space: nowrap;
 }
+button:has(> .lucide) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.lucide { width: 16px; height: 16px; flex: none; stroke-width: 1.8; }
+/* Una riga di testo vuota: i pulsanti di sola icona restano alti quanto gli altri. */
+button:has(> .lucide)::before { content: "\200b"; width: 0; margin-right: -7px; }
 button:hover:not(:disabled) { border-color: var(--dim); }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }

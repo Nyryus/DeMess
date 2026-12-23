@@ -6,6 +6,7 @@
 <script lang="ts">
   import { photoUrl, type Shot } from "./api";
   import { fmtSeconds, fmtSize } from "./format";
+  import { IconKeep, IconTrash } from "./icons";
 
   let {
     shot,
@@ -126,7 +127,7 @@
   </div>
   <figcaption>
     <button class={["mark", { off: dropped }]} aria-pressed={!dropped} onclick={ontoggle}>
-      <span class="num">{number}</span>{dropped ? "Scarta" : "Tieni"}
+      <span class="num">{number}</span>{#if dropped}<IconTrash />Scarta{:else}<IconKeep />Tieni{/if}
     </button>
     <div class="info">
       <div class="clip" title={f.rel}>{copies ? f.rel : f.name}{#each shot.others as o (o.id)}<span class="dim">{` + ${o.name.split(".").at(-1)!.toUpperCase()}`}</span>{/each}</div>
@@ -154,7 +155,7 @@
   .best { position: absolute; left: 8px; top: 8px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 4px; pointer-events: none; }
   figcaption { display: flex; gap: 10px; align-items: center; padding: 7px 10px 7px 7px; min-width: 0; }
   .info { min-width: 0; line-height: 1.35; }
-  .mark { min-width: 88px; text-align: left; border-color: var(--ok); color: var(--ok); font-weight: 600; }
+  .mark { min-width: 104px; justify-content: flex-start; border-color: var(--ok); color: var(--ok); font-weight: 600; }
   .mark.off { border-color: var(--bad); background: var(--bad); color: var(--bg); }
-  .mark .num { opacity: 0.75; margin-right: 8px; font-weight: 400; }
+  .mark .num { opacity: 0.75; font-weight: 400; }
 </style>
