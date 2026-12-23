@@ -414,6 +414,21 @@ impl Library {
         Ok(jpeg)
     }
 
+    /// Dopo una conversione la foto si vede uguale: miniatura e impronta passano al file nuovo.
+    pub(crate) fn inherit_thumbnail(&self, from: &str, to: &str) -> Result<()> {
+        if from.len() < 2 || to.len() < 2 {
+            return Ok(());
+        }
+        let (a, b) = (self.thumb_path(from), self.thumb_path(to));
+        if a.exists() && !b.exists() {
+            std::fs::create_dir_all(b.parent().context("cache senza cartella")?)?;
+            std::fs::copy(a, b)?;
+        }
+        let db = self.db.lock().unwrap();
+        db.execute("INSERT OR IGNORE INTO prints(hash, data) SELECT ?2, data FROM prints WHERE hash=?1", [from, to])?;
+        Ok(())
+    }
+
     /// Prepara in anticipo le miniature mancanti.
     pub fn warm_thumbnails(&self, task: &Task) {
         let todo: Vec<_> = self

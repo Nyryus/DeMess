@@ -2,6 +2,7 @@
   import AlbumPicker from "./AlbumPicker.svelte";
   import { api, type ApplyReport, type Sort } from "./api";
   import { albumTitle, count, fmtRange } from "./format";
+  import ConvertDialog from "./ConvertDialog.svelte";
   import Grid from "./Grid.svelte";
   import { store } from "./store.svelte";
   import Viewer from "./Viewer.svelte";
@@ -11,7 +12,7 @@
   let selected = $state.raw(new Set<number>());
   let viewing = $state<number | null>(null);
   let side = $state(Number(localStorage.getItem("side")) || 168);
-  let dialog = $state<"move" | "rename" | null>(null);
+  let dialog = $state<"move" | "rename" | "convert" | null>(null);
   let target = $state("");
   let grid = $state<Grid>();
 
@@ -97,6 +98,7 @@
         <button class="primary" onclick={() => { target = ""; dialog = "move"; }} disabled={!!store.task}>Sposta in un album</button>
         <button onclick={propose} disabled={!!store.task}>Proponi dove metterle</button>
         <button onclick={unmess} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere">Unmess</button>
+        <button onclick={() => (dialog = "convert")} disabled={!!store.task || !store.photos.length} title="Passa a JPEG XL per risparmiare spazio, o torna a JPG">Converti</button>
         <button class="plain" onclick={() => (selected = new Set())}>Deseleziona</button>
       </div>
     {:else}
@@ -115,6 +117,7 @@
           <button onclick={() => api.reveal(store.album!).catch((e) => store.notify(String(e), { error: true }))}>Esplora file</button>
         {/if}
         <button onclick={unmess} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere">Unmess</button>
+        <button onclick={() => (dialog = "convert")} disabled={!!store.task || !store.photos.length} title="Passa a JPEG XL per risparmiare spazio, o torna a JPG">Converti</button>
         <button onclick={() => store.scan()} disabled={!!store.task} title="Rileggi la cartella (F5)">Aggiorna</button>
         <div class="sort">
           <select aria-label="Ordina per" title="Ordina per" value={store.sort.by} onchange={(e) => store.setSort({ ...store.sort, by: e.currentTarget.value as Sort["by"] })}>
@@ -147,7 +150,9 @@
   <Viewer photos={store.sorted} bind:index={viewing} onclose={() => { const v = viewing!; viewing = null; grid?.scrollTo(v); }} />
 {/if}
 
-{#if dialog}
+{#if dialog === "convert"}
+  <ConvertDialog photos={selected.size ? store.photos.filter((p) => selected.has(p.id)) : store.photos} onclose={() => (dialog = null)} />
+{:else if dialog}
   <dialog {@attach modal} onclose={() => (dialog = null)}>
     <form method="dialog" onsubmit={(e) => { e.preventDefault(); if (dialog === "move") move(); else rename(); }}>
       {#if dialog === "move"}
@@ -168,9 +173,9 @@
 
 <style>
   section { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
-  header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 20px; min-height: 68px; border-bottom: 1px solid var(--line); }
-  .title { min-width: 0; }
-  .tools { display: flex; align-items: center; gap: 8px; flex: none; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 12px 20px; min-height: 68px; border-bottom: 1px solid var(--line); }
+  .title { flex: 1 1 180px; min-width: 0; }
+  .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .sort { display: flex; }
   .sort select { border-radius: var(--radius) 0 0 var(--radius); }
   .sort button { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; padding: 6px 9px; display: grid; place-items: center; }

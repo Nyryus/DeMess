@@ -75,6 +75,7 @@ fn main() {
             commands::move_to_album,
             commands::unmess,
             commands::discard,
+            commands::convert,
             commands::create_album,
             commands::rename_album,
             commands::history,

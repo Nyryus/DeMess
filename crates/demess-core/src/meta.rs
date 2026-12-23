@@ -203,8 +203,11 @@ fn read_photo(path: &Path, m: &mut Meta, screenshot: &mut bool) -> Option<()> {
     let exif = if head.starts_with(&[0xFF, 0xD8]) {
         reader.read_from_container(&mut Cursor::new(&head)).ok()
     } else if ext(path) == "jxl" {
-        let raw = jxl_exif(path)?;
-        reader.read_raw(raw).ok()
+        let (raw, xmp) = crate::jxl::metadata(path).ok()?;
+        if let Some(x) = xmp {
+            read_xmp(&x, m);
+        }
+        reader.read_raw(raw?).ok()
     } else {
         f.seek(SeekFrom::Start(0)).ok()?;
         reader.read_from_container(&mut BufReader::new(f)).ok()
@@ -274,16 +277,6 @@ fn parse_exif_date(s: &str) -> Option<i64> {
         .iter()
         .find_map(|f| chrono::NaiveDateTime::parse_from_str(s, f).ok())
         .map(names::naive_ts)
-}
-
-fn jxl_exif(path: &Path) -> Option<Vec<u8>> {
-    let img = jxl_oxide::JxlImage::builder().open(path).ok()?;
-    let data = img.aux_boxes().first_exif().ok()?;
-    let raw = match data {
-        jxl_oxide::AuxBoxData::Data(d) => d,
-        _ => return None,
-    };
-    raw.payload().get(raw.tiff_header_offset() as usize..).map(|b| b.to_vec())
 }
 
 static XMP_SUBJECT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<dc:subject>(.*?)</dc:subject>").unwrap());

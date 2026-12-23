@@ -4,6 +4,7 @@ use anyhow::{bail, Context, Result};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 const SAMPLE: u64 = 64 * 1024;
 /// Prefisso dei file ancora in copia: la scansione li ignora.
@@ -65,6 +66,33 @@ pub fn copy_verified(src: &Path, dst: &Path) -> Result<String> {
         }
         rename_new(&tmp, dst)?;
         Ok(hash.to_hex().to_string())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Scrive un file nuovo passando da uno temporaneo, che viene riletto, confrontato e fatto controllare
+/// da `check` prima di prendere il nome definitivo.
+pub fn write_verified(dst: &Path, data: &[u8], modified: SystemTime, check: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    let dir = dst.parent().context("destinazione senza cartella")?;
+    // L'estensione resta quella vera: chi controlla il file riconosce il formato da lì.
+    let mut tmp_name = std::ffi::OsString::from(TEMP_PREFIX);
+    tmp_name.push(dst.file_name().context("destinazione senza nome")?);
+    let tmp = dir.join(tmp_name);
+    let result = (|| {
+        let mut out = OpenOptions::new().write(true).create(true).truncate(true).open(&tmp)?;
+        out.write_all(data)?;
+        out.set_modified(modified)?;
+        out.sync_all()?;
+        drop(out);
+        if full_hash(&tmp)? != blake3::hash(data) {
+            bail!("il file scritto non coincide con quello preparato");
+        }
+        check(&tmp)?;
+        rename_new(&tmp, dst)?;
+        Ok(())
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);

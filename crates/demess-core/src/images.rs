@@ -1,7 +1,8 @@
 //! Miniature e anteprime.
 
 use crate::meta::{ext, Kind};
-use anyhow::{anyhow, bail, Context, Result};
+use crate::{codec, jxl};
+use anyhow::{bail, Context, Result};
 use fast_image_resize as fir;
 use image::{DynamicImage, RgbImage};
 use std::path::Path;
@@ -56,7 +57,7 @@ pub fn render(path: &Path, kind: Kind, orientation: u8, side: u32, quality: i32)
 
 fn decode(path: &Path, side: u32) -> Result<Decoded> {
     if ext(path) == "jxl" {
-        return decode_jxl(path);
+        return decode_jxl(path, side);
     }
     let bytes = std::fs::read(path)?;
     if bytes.starts_with(&[0xFF, 0xD8]) {
@@ -93,21 +94,10 @@ fn decode_jpeg(bytes: &[u8], side: u32) -> Result<Decoded> {
     Ok(Decoded { img: img.into(), needs_rotation: true, icc })
 }
 
-fn decode_jxl(path: &Path) -> Result<Decoded> {
-    use jxl_oxide::{EnumColourEncoding, JxlImage, RenderingIntent};
-    let mut img = JxlImage::builder().open(path).map_err(|e| anyhow!("{e}"))?;
-    img.request_color_encoding(EnumColourEncoding::srgb(RenderingIntent::Relative));
-    let frame = img.render_frame(0).map_err(|e| anyhow!("{e}"))?;
-    let mut s = frame.stream_no_alpha();
-    let (w, h, c) = (s.width(), s.height(), s.channels() as usize);
-    let mut px = vec![0u8; w as usize * h as usize * c];
-    s.write_to_buffer(&mut px);
-    let img: DynamicImage = match c {
-        1 => image::GrayImage::from_raw(w, h, px).context("dimensioni incoerenti")?.into(),
-        3 => RgbImage::from_raw(w, h, px).context("dimensioni incoerenti")?.into(),
-        n => bail!("JXL con {n} canali"),
-    };
-    Ok(Decoded { img, needs_rotation: false, icc: None })
+fn decode_jxl(path: &Path, side: u32) -> Result<Decoded> {
+    let p = jxl::decode(&std::fs::read(path)?, jxl::Colors::Screen, side)?;
+    let icc = p.icc.clone().filter(|i| i.len() < 8192);
+    Ok(Decoded { img: codec::to_image(&p)?, needs_rotation: false, icc })
 }
 
 const ICC_TAG: &[u8] = b"ICC_PROFILE\0";

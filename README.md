@@ -6,9 +6,8 @@ App Windows per mettere ordine in una grande cartella di foto.
 - **Aggiungi** divide le foto in eventi in base a data e luogo, propone un album per ciascuno e spiega perché. Le foto che ci sono già, in qualunque album, vengono segnalate e lasciate fuori, anche se il file è stato ricompresso o convertito.
 - **Unmess** trova le copie identiche e le foto simili scattate vicine nel tempo, le affianca con lo zoom sincronizzato e suggerisce quale tenere. Gli scarti vanno nel Cestino di Windows; dove il Cestino non c'è, come sui dischi di rete, il file resta al suo posto.
 - **Ordina e apri come vuoi:** le foto si dispongono per data, nome o dimensione. Si aprono in DeMess, nel visualizzatore predefinito di Windows o in un altro programma, a scelta nelle Impostazioni.
+- **Converti** passa le foto a JPEG XL e ritorno. Un JPG occupa circa il 20% in meno e torna identico byte per byte; PNG, TIFF e BMP conservano ogni pixel; HEIC e AVIF si leggono con le estensioni di Windows. L'originale va nel Cestino solo dopo aver riletto e controllato il file nuovo.
 - **Niente si perde:** nessun file viene sovrascritto, ogni copia è riletta e confrontata, ogni operazione si annulla dalla Cronologia.
-
-In arrivo: conversione da e verso JPEG XL.
 
 ## Installare
 
@@ -18,7 +17,7 @@ Ogni unione su `main` pubblica una nuova release. L'ultimo numero della versione
 
 ## Sviluppare
 
-Servono [Rust](https://rustup.rs), Node 22, CMake e [NASM](https://www.nasm.us) nel `PATH`.
+Servono [Rust](https://rustup.rs), Node 22, CMake e [NASM](https://www.nasm.us) nel `PATH`. Su Windows, per compilare libjxl, anche il componente «Strumenti Clang per Windows» di Visual Studio.
 
 ```
 npm ci
@@ -34,4 +33,4 @@ cargo run --release -p demess-core --example groups -- <cartella>  # prova Unmes
 | `src-tauri` | Finestra Tauri e comandi che collegano motore e interfaccia |
 | `ui` | Interfaccia in Svelte |
 
-I nomi dei luoghi vengono da [GeoNames](https://www.geonames.org) (CC BY 4.0).
+JPEG XL usa [libjxl](https://github.com/libjxl/libjxl) (BSD). I nomi dei luoghi vengono da [GeoNames](https://www.geonames.org) (CC BY 4.0).
