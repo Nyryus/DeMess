@@ -1,4 +1,5 @@
 import { api, type Album, type Photo, type Viewable, type Plan, type Progress, type Sort, type Unmess, type UnmessOptions, type ViewerChoice } from "./api";
+import { count, fmtSize } from "./format";
 
 export type View = "library" | "plan" | "history" | "unmess" | "settings";
 
@@ -154,6 +155,24 @@ class Store {
     } catch (e) {
       this.notify(`Non si apre: ${e}`, { error: true });
     }
+  }
+
+  /** Sposta le foto nel Cestino di Windows. Dice se qualcosa è cambiato. */
+  async trash(ids: number[]) {
+    // L'elenco si aggiorna prima di accettare altri comandi: Canc premuto due volte non colpisce la stessa foto.
+    const r = await this.run("Sposto nel Cestino", async () => {
+      const r = await api.trash(ids);
+      await this.refresh();
+      return r;
+    });
+    if (!r) return false;
+    const text = `${count(r.discarded, "file spostato", "file spostati")} nel Cestino`;
+    if (r.errors.length) {
+      this.notify(`${text}, ${r.errors.length} non riusciti`, { details: r.errors, error: true, undo: r.batch ?? undefined });
+    } else {
+      this.notify(`${text}, ${fmtSize(r.bytes)}. Lo spazio si libera svuotandolo.`, { undo: r.batch ?? undefined });
+    }
+    return true;
   }
 
   async undo(batch: number) {

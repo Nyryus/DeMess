@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, photoUrl, type Photo, type SimilarSet, type Unmess } from "./api";
+  import { photoUrl, type Photo, type SimilarSet, type Unmess } from "./api";
   import ComparePane, { type Zoom } from "./ComparePane.svelte";
   import { count, fmtNum, fmtRange, fmtSize } from "./format";
   import { IconBack, IconFinish, IconKeepAll, IconTrash, IconX } from "./icons";
@@ -119,16 +119,7 @@
   }
 
   async function finish() {
-    const r = await store.run("Sposto nel Cestino", () => api.trash(discarded.map((f) => f.id)));
-    if (!r) return;
-    store.closeUnmess();
-    await store.refresh();
-    const text = `${count(r.discarded, "file spostato", "file spostati")} nel Cestino`;
-    if (r.errors.length) {
-      store.notify(`${text}, ${r.errors.length} non riusciti`, { details: r.errors, error: true, undo: r.batch ?? undefined });
-    } else {
-      store.notify(`${text}, ${fmtSize(r.bytes)}. Lo spazio si libera svuotandolo.`, { undo: r.batch ?? undefined });
-    }
+    if (await store.trash(discarded.map((f) => f.id))) store.closeUnmess();
   }
   onMount(() => (document.activeElement as HTMLElement | null)?.blur());
 
