@@ -2,18 +2,22 @@
   import type { Snippet } from "svelte";
   import { api, photoUrl, type Viewable } from "./api";
   import { fmtDay, fmtSize, fmtTime } from "./format";
-  import { IconAlbum, IconAlbumOpen, IconCamera, IconDate, IconExternal, IconFile, IconNext, IconPlace, IconPrevious, IconTag, IconX } from "./icons";
+  import { IconAlbum, IconAlbumOpen, IconCamera, IconDate, IconExternal, IconFile, IconNext, IconPlace, IconPrevious, IconTag, IconTrash, IconX } from "./icons";
+  import Status from "./Status.svelte";
   import { store } from "./store.svelte";
 
   let {
     photos,
     index = $bindable(),
     onclose,
+    ondelete,
     place,
   }: {
     photos: Viewable[];
     index: number;
     onclose: () => void;
+    /** Sposta nel Cestino la foto mostrata: al suo posto compare la successiva. */
+    ondelete?: (p: Viewable) => void;
     /** Al posto dell'album, quando è ancora da scegliere. */
     place?: Snippet<[Viewable]>;
   } = $props();
@@ -40,7 +44,10 @@
     if (step[e.key]) {
       go(step[e.key]);
       e.preventDefault();
-    }
+    } else if (e.key === "Delete" && !e.repeat) remove();
+  }
+  function remove() {
+    if (!store.task) ondelete?.(p);
   }
 </script>
 
@@ -93,7 +100,12 @@
     </dl>
     <button onclick={() => store.openExternal(p)}><IconExternal />Apri con {store.externalName}</button>
     <button onclick={() => api.revealPhoto(p.origin ?? "lib", p.id).catch((e) => store.notify(String(e), { error: true }))}><IconAlbumOpen />Mostra in Esplora file</button>
+    {#if ondelete}
+      <button onclick={remove} disabled={!!store.task} title="Sposta nel Cestino di Windows (Canc)"><IconTrash />Elimina</button>
+    {/if}
   </aside>
+  <!-- La finestra copre gli avvisi dell'app: qui servono per annullare. -->
+  <Status left />
 </dialog>
 
 <style>

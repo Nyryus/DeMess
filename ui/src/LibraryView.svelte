@@ -4,7 +4,7 @@
   import { albumTitle, count, fmtRange } from "./format";
   import ConvertDialog from "./ConvertDialog.svelte";
   import Grid from "./Grid.svelte";
-  import { IconAddFolder, IconAlbumOpen, IconAscending, IconConvert, IconDescending, IconMove, IconPropose, IconRefresh, IconRename, IconSize, IconUnmess, IconX } from "./icons";
+  import { IconAddFolder, IconAlbumOpen, IconAscending, IconConvert, IconDescending, IconMove, IconPropose, IconRefresh, IconRename, IconSize, IconTrash, IconUnmess, IconX } from "./icons";
   import { store } from "./store.svelte";
   import Viewer from "./Viewer.svelte";
 
@@ -28,6 +28,15 @@
     const ids = new Set(store.photos.map((p) => p.id));
     if ([...selected].some((id) => !ids.has(id))) selected = new Set([...selected].filter((id) => ids.has(id)));
   });
+
+  /** Dopo un'eliminazione al posto della foto c'è la successiva, o l'ultima rimasta. */
+  const shown = $derived(viewing === null ? -1 : Math.min(viewing, store.sorted.length - 1));
+  $effect(() => {
+    if (!store.sorted.length) viewing = null;
+  });
+  function trash() {
+    if (selected.size && !store.task) store.trash([...selected]);
+  }
 
   const info = $derived(store.albums.find((a) => a.path === store.album));
   const title = $derived(store.album === null ? "Tutte le foto" : albumTitle(store.album));
@@ -74,11 +83,12 @@
   };
   const order = $derived(orders[store.sort.by][store.sort.desc ? 2 : 1]);
   function key(e: KeyboardEvent) {
-    if (viewing !== null || dialog || (e.target as HTMLElement).tagName === "INPUT") return;
+    if (viewing !== null || dialog || (e.target as HTMLInputElement).type === "text") return;
     if ((e.ctrlKey || e.metaKey) && e.key === "a") {
       selected = new Set(store.photos.map((p) => p.id));
       e.preventDefault();
     } else if (e.key === "Escape") selected = new Set();
+    else if (e.key === "Delete" && !e.repeat) trash();
     else if (e.key === "F5") {
       store.scan();
       e.preventDefault();
@@ -100,7 +110,8 @@
         <button onclick={propose} disabled={!!store.task}><IconPropose />Proponi dove metterle</button>
         <button onclick={unmess} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere"><IconUnmess />Unmess</button>
         <button onclick={() => (dialog = "convert")} disabled={!!store.task || !store.photos.length} title="Passa a JPEG XL per risparmiare spazio, o torna a JPG"><IconConvert />Converti</button>
-        <button class="plain" onclick={() => (selected = new Set())}><IconX />Deseleziona</button>
+        <button onclick={trash} disabled={!!store.task} title="Sposta nel Cestino di Windows (Canc)"><IconTrash />Elimina</button>
+        <button class="plain" onclick={() => (selected = new Set())} title="Deseleziona (Esc)" aria-label="Deseleziona"><IconX /><span class="wide">Deseleziona</span></button>
       </div>
     {:else}
       <div class="title">
@@ -150,8 +161,13 @@
   </div>
 </section>
 
-{#if viewing !== null && store.sorted[viewing]}
-  <Viewer photos={store.sorted} bind:index={viewing} onclose={() => { const v = viewing!; viewing = null; grid?.scrollTo(v); }} />
+{#if store.sorted[shown]}
+  <Viewer
+    photos={store.sorted}
+    bind:index={() => shown, (i) => (viewing = i)}
+    ondelete={(p) => store.trash([p.id])}
+    onclose={() => { const v = shown; viewing = null; grid?.scrollTo(v); }}
+  />
 {/if}
 
 {#if dialog === "convert"}
