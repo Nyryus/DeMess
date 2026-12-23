@@ -25,6 +25,9 @@ export interface Photo {
   hash: string;
   meta: Meta;
 }
+export type Origin = "lib" | "plan";
+/** Una foto da mostrare in grande: della libreria o tra quelle da aggiungere. */
+export type Viewable = Pick<Photo, "id" | "name" | "size" | "hash" | "meta" | "album"> & { origin?: Origin };
 export interface Album {
   path: string;
   photos: number;
@@ -150,7 +153,7 @@ export interface Sort {
 export const api = {
   viewer: () => invoke<ViewerChoice>("viewer"),
   setViewer: (viewer: ViewerChoice) => invoke<void>("set_viewer", { viewer }),
-  openExternal: (id: number, sort: Sort) => invoke<void>("open_external", { id, sort }),
+  openExternal: (origin: Origin, id: number, sort: Sort) => invoke<void>("open_external", { origin, id, sort }),
   start: () => invoke<{ open: string | null; recent: string[] }>("start"),
   open: (path: string) => invoke<string>("open_library", { path }),
   scan: () => invoke<ScanReport>("scan"),
@@ -171,9 +174,10 @@ export const api = {
   undo: (batch: number) => invoke<{ restored: number; skipped: string[] }>("undo", { batch }),
   cancel: () => invoke<void>("cancel"),
   reveal: (rel: string) => invoke<void>("reveal", { rel }),
+  revealPhoto: (origin: Origin, id: number) => invoke<void>("reveal_photo", { origin, id }),
 };
 
 /** Indirizzo di una miniatura o anteprima. L'impronta evita di riusare immagini vecchie. */
-export function photoUrl(size: "thumb" | "preview" | "full", origin: "lib" | "plan", id: number, hash: string) {
+export function photoUrl(size: "thumb" | "preview" | "full", origin: Origin, id: number, hash: string) {
   return `${convertFileSrc("", "photo")}${size}/${origin}/${id}?${hash}`;
 }

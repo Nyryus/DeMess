@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { Photo, Plan, PlanItem } from "./api";
+  import type { Photo, Plan, PlanItem, Viewable } from "./api";
   import { count, fmtSize } from "./format";
   import { IconCopies } from "./icons";
   import Thumb from "./Thumb.svelte";
 
-  let { plan, readd = $bindable() }: { plan: Plan; readd: Set<number> } = $props();
+  let { plan, readd = $bindable(), onopen }: { plan: Plan; readd: Set<number>; onopen: (list: Viewable[]) => void } = $props();
 
   const all = $derived(plan.items.map((it, i) => ({ it, i })));
   const identical = $derived(all.filter(({ it }) => it.duplicate_of && it.existing));
@@ -24,6 +24,12 @@
   const pixels = (p: { meta: Photo["meta"] }) => p.meta.width * p.meta.height;
   const describe = (p: { meta: Photo["meta"]; size: number }) =>
     [p.meta.width ? `${p.meta.width} × ${p.meta.height}` : "", fmtSize(p.size)].filter(Boolean).join(", ");
+
+  /** La foto nuova e quella già presente, una dopo l'altra nella vista grande. */
+  function compare(it: PlanItem & { existing: Photo }, id: number, first: "new" | "old") {
+    const pair: Viewable[] = [{ ...it, origin: "plan", id, album: "" }, { ...it.existing, origin: "lib" }];
+    onopen(first === "new" ? pair : pair.reverse());
+  }
 
   const STEP = 60;
   // Poche per volta: sotto ci sono le foto nuove, che contano di più.
@@ -67,14 +73,14 @@
       {#each twins.slice(0, shown) as { it, i } (i)}
         <li class={{ on: readd.has(i) }}>
           <figure>
-            <div class="pic"><Thumb origin="plan" id={i} hash={it.hash} name={it.name} meta={it.meta} /></div>
+            <button class="pic" aria-label={`Apri ${it.name}`} onclick={() => compare(it, i, "new")}><Thumb origin="plan" id={i} hash={it.hash} name={it.name} meta={it.meta} /></button>
             <figcaption>
               <span class="clip" title={it.path}>Nuova: {it.name}</span>
               <span class={["num", pixels(it) > pixels(it.existing) * 1.1 ? "better" : "dim"]}>{describe(it)}</span>
             </figcaption>
           </figure>
           <figure>
-            <div class="pic"><Thumb origin="lib" id={it.existing.id} hash={it.existing.hash} name={it.existing.name} meta={it.existing.meta} /></div>
+            <button class="pic" aria-label={`Apri ${it.existing.name}`} onclick={() => compare(it, i, "old")}><Thumb origin="lib" id={it.existing.id} hash={it.existing.hash} name={it.existing.name} meta={it.existing.meta} /></button>
             <figcaption>
               <span class="clip" title={it.existing.rel}>In {label(it.existing.album)}</span>
               <span class="dim num">{describe(it.existing)}</span>
@@ -103,7 +109,7 @@
   li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
   li.on { border-color: var(--accent); }
   figure { margin: 0; min-width: 0; }
-  .pic { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 4px; }
+  .pic { display: block; width: 100%; padding: 0; border: 0; white-space: normal; position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 4px; }
   figcaption { display: grid; font-size: 13px; padding-top: 4px; }
   .better { color: var(--ok); font-weight: 600; }
   li label { grid-column: 1 / -1; }
