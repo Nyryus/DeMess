@@ -1,6 +1,10 @@
 //! Apre le foto fuori da DeMess: nel visualizzatore predefinito di Windows o in un programma scelto.
 
+use crate::library::FileRec;
+use crate::meta::DateSource;
+use crate::names;
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -14,7 +18,7 @@ pub enum Viewer {
     App { path: PathBuf },
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SortBy {
     Date,
@@ -29,6 +33,59 @@ pub struct Sort {
     pub desc: bool,
 }
 
+impl Sort {
+    /// Windows ordina per la data dentro la foto e, se manca, per quella del file; DeMess usa anche
+    /// quella nel nome. Dove l'ordine per nome somiglia di più a quello di DeMess, conviene quello.
+    pub fn for_windows(self, mut album: Vec<FileRec>) -> Self {
+        if self.by != SortBy::Date {
+            return self;
+        }
+        album.retain(|f| f.meta.taken.is_some());
+        album.sort_by_key(|f| f.meta.taken);
+        // Quante volte, seguendo l'ordine di DeMess, l'altro ordine torna indietro.
+        let backwards = |cmp: &dyn Fn(&FileRec, &FileRec) -> Ordering| {
+            let different = album.windows(2).filter(|w| w[0].meta.taken != w[1].meta.taken);
+            different.filter(|w| cmp(&w[0], &w[1]) == Ordering::Greater).count()
+        };
+        let date = |f: &FileRec| match f.meta.date_source {
+            Some(DateSource::Exif | DateSource::Video) => f.meta.taken,
+            _ => names::utc_to_local_ts(f.mtime / 1000),
+        };
+        let by_date = backwards(&|a, b| date(a).cmp(&date(b)));
+        let by_name = backwards(&|a, b| natural(&a.name, &b.name));
+        Self { by: if by_name < by_date { SortBy::Name } else { SortBy::Date }, ..self }
+    }
+}
+
+/// Confronta i nomi come Esplora file: `IMG_2` viene prima di `IMG_10`.
+fn natural(a: &str, b: &str) -> Ordering {
+    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        let (Some(&x), Some(&y)) = (a.peek(), b.peek()) else {
+            return a.peek().is_some().cmp(&b.peek().is_some());
+        };
+        let order = if x.is_ascii_digit() && y.is_ascii_digit() {
+            let number = |it: &mut std::iter::Peekable<std::str::Chars>| {
+                let mut n = String::new();
+                while let Some(c) = it.next_if(char::is_ascii_digit) {
+                    if c != '0' || !n.is_empty() {
+                        n.push(c);
+                    }
+                }
+                (n.len(), n)
+            };
+            number(&mut a).cmp(&number(&mut b))
+        } else {
+            a.next();
+            b.next();
+            x.to_lowercase().cmp(y.to_lowercase())
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
+}
+
 pub fn open(viewer: &Viewer, file: &Path, sort: Sort) -> Result<(), String> {
     if !file.is_file() {
         return Err("il file non c'è più: aggiorna la cartella".into());
@@ -41,7 +98,7 @@ pub fn open(viewer: &Viewer, file: &Path, sort: Sort) -> Result<(), String> {
     }
 }
 
-/// Indirizzo con cui Microsoft Foto apre una foto e lascia scorrere le altre della cartella.
+/// Indirizzo con cui Microsoft Foto apre una foto e lascia scorrere le altre in ordine di nome.
 #[cfg(any(windows, test))]
 fn photos_uri(file: &str) -> String {
     use std::fmt::Write;
@@ -59,7 +116,8 @@ fn photos_uri(file: &str) -> String {
 #[cfg(windows)]
 mod system {
     use super::{photos_uri, Path, Sort, SortBy};
-    use windows::core::{h, w, Result, HSTRING, PCWSTR, PWSTR};
+    use crate::folder_view;
+    use windows::core::{w, Result, HSTRING, PCWSTR, PWSTR};
     use windows::Storage::Search::{CommonFileQuery, QueryOptions, SortEntry, StorageFileQueryResult};
     use windows::Storage::{StorageFile, StorageFolder};
     use windows::System::{Launcher, LauncherOptions};
@@ -67,9 +125,13 @@ mod system {
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
     pub fn open(file: &Path, sort: Sort) -> std::result::Result<(), String> {
-        // Microsoft Foto ignora l'elenco delle foto vicine, ma aperta con il suo indirizzo le scorre
-        // da sola, in ordine di nome. L'indirizzo apre sempre Foto: si usa solo se è il predefinito.
+        // Microsoft Foto ignora l'elenco delle foto vicine, ma segue l'ordine della cartella da cui
+        // viene aperta. Se non riesce c'è il suo indirizzo, che scorre per nome. L'indirizzo apre
+        // sempre Foto: si usa solo se è il predefinito.
         let is_photos = default_app(file).is_some_and(|id| id.starts_with("Microsoft.Windows.Photos_"));
+        if is_photos && folder_view::open(file, property(sort.by), sort.desc).is_ok() {
+            return Ok(());
+        }
         if is_photos && file.to_str().is_some_and(|f| execute(HSTRING::from(photos_uri(f)))) {
             return Ok(());
         }
@@ -78,6 +140,14 @@ mod system {
             return Ok(());
         }
         Err("Windows non ha un programma per aprire questo file".into())
+    }
+
+    fn property(by: SortBy) -> PCWSTR {
+        match by {
+            SortBy::Date => w!("System.ItemDate"),
+            SortBy::Name => w!("System.ItemNameDisplay"),
+            SortBy::Size => w!("System.Size"),
+        }
     }
 
     fn execute(what: HSTRING) -> bool {
@@ -112,12 +182,8 @@ mod system {
         let order = options.SortOrder()?;
         order.Clear()?;
         order.Append(&SortEntry {
-            PropertyName: match sort.by {
-                SortBy::Date => h!("System.ItemDate"),
-                SortBy::Name => h!("System.ItemNameDisplay"),
-                SortBy::Size => h!("System.Size"),
-            }
-            .clone(),
+            // SAFETY: è una costante terminata da zero.
+            PropertyName: unsafe { property(sort.by).to_hstring() },
             AscendingOrder: !sort.desc,
         })?;
         if folder.AreQueryOptionsSupported(&options)? {
@@ -167,6 +233,38 @@ mod tests {
     }
 
     #[test]
+    fn names_compare_like_explorer() {
+        let mut v = ["IMG_10.jpg", "img_2.jpg", "IMG_002b.jpg", "a.jpg", "IMG_1.jpg", "IMG_1.jpg.png"];
+        v.sort_by(|a, b| natural(a, b));
+        assert_eq!(v, ["a.jpg", "IMG_1.jpg", "IMG_1.jpg.png", "img_2.jpg", "IMG_002b.jpg", "IMG_10.jpg"]);
+    }
+
+    #[test]
+    fn date_order_uses_names_when_windows_would_get_dates_wrong() {
+        let day = 86_400;
+        let file = |name: &str, taken: i64, source, mtime: i64| FileRec {
+            id: 0,
+            rel: name.into(),
+            album: String::new(),
+            name: name.into(),
+            size: 1,
+            mtime: mtime * day * 1000,
+            hash: String::new(),
+            meta: crate::meta::Meta { taken: Some(taken * day), date_source: Some(source), ..Default::default() },
+        };
+        let date = Sort { by: SortBy::Date, desc: true };
+        let pick = |v: Vec<FileRec>| date.for_windows(v).by;
+        // WhatsApp copiate in un altro ordine: la data vera è solo nel nome.
+        let chat = |n, taken, mtime| file(n, taken, DateSource::FileName, mtime);
+        assert_eq!(pick(vec![chat("IMG-20240101-WA1.jpg", 1, 9), chat("IMG-20240102-WA0.jpg", 2, 8), chat("IMG-20240103-WA0.jpg", 3, 7)]), SortBy::Name);
+        // Due fotocamere: i nomi non dicono l'ordine, i metadati sì.
+        let exif = |n, taken| file(n, taken, DateSource::Exif, 0);
+        assert_eq!(pick(vec![exif("Z1.jpg", 1), exif("A1.jpg", 2), exif("Z2.jpg", 3)]), SortBy::Date);
+        assert_eq!(pick(vec![]), SortBy::Date);
+        assert_eq!(Sort { by: SortBy::Size, desc: false }.for_windows(vec![]).by, SortBy::Size);
+    }
+
+    #[test]
     fn photos_address_is_fully_encoded() {
         assert_eq!(
             photos_uri(r"C:\Foto\Àlbum #1 & 100%\IMG_2.jpg"),
@@ -213,8 +311,10 @@ mod tests {
         let file = d.path().join("nota.txt");
         std::fs::write(&file, "prova").unwrap();
         let opened = system::launch(&file, Sort { by: SortBy::Name, desc: false });
+        let ordered = crate::folder_view::open(&file, windows::core::w!("System.Size"), true);
         std::thread::sleep(std::time::Duration::from_secs(2));
         let _ = std::process::Command::new("taskkill").args(["/f", "/im", "notepad.exe"]).output();
         assert!(opened.unwrap());
+        ordered.unwrap();
     }
 }
