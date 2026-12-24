@@ -5,6 +5,8 @@ mod codec;
 pub mod convert;
 pub mod features;
 pub mod fsx;
+#[cfg(windows)]
+mod folder_view;
 pub mod geo;
 pub mod images;
 pub mod jxl;

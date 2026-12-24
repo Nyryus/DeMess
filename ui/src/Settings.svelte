@@ -36,7 +36,7 @@
       <IconExternal />
       <span>
         Aprila con il visualizzatore predefinito di Windows
-        <small>Microsoft Foto scorre le altre foto della cartella, in ordine di nome. Con altri programmi dipende da loro.</small>
+        <small>Microsoft Foto scorre le altre foto della cartella nello stesso ordine di DeMess. Con altri programmi dipende da loro.</small>
       </span>
     </label>
     <label>

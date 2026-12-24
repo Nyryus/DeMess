@@ -256,9 +256,18 @@ fn file_of(app: &AppHandle, origin: Origin, id: i64) -> Res<PathBuf> {
 /// Apre una foto nel programma scelto nelle impostazioni, o in quello predefinito di Windows.
 #[tauri::command]
 pub async fn open_external(app: AppHandle, origin: Origin, id: i64, sort: viewer::Sort) -> Res<()> {
+    // Le foto da aggiungere sono mostrate sempre dalla prima all'ultima.
+    let (lib, sort) = match origin {
+        Origin::Lib => (Some(library(&app)?), sort),
+        Origin::Plan => (None, viewer::Sort { by: viewer::SortBy::Date, desc: false }),
+    };
     let file = file_of(&app, origin, id)?;
     let chosen = load_settings(&app).viewer;
-    tauri::async_runtime::spawn_blocking(move || viewer::open(&chosen, &file, sort))
+    let open = move || {
+        let album = lib.and_then(|l| Some(l.list(Some(&l.get(id)?.album)))).unwrap_or_default();
+        viewer::open(&chosen, &file, sort.for_windows(album))
+    };
+    tauri::async_runtime::spawn_blocking(open)
         .await
         .map_err(|e| e.to_string())?
 }
