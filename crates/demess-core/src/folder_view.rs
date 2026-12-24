@@ -103,8 +103,9 @@ impl Drop for Pidl {
     }
 }
 
-/// La finestra di Esplora file che Windows crede di interrogare.
-#[implement(IServiceProvider, IFolderView2, IPersistIDList, IColumnManager)]
+/// La finestra di Esplora file che Windows crede di interrogare. Come quella vera risponde solo dal
+/// thread che l'ha creata.
+#[implement(IServiceProvider, IFolderView2, IPersistIDList, IColumnManager, Agile = false)]
 struct View {
     folder: Pidl,
     file: Pidl,
