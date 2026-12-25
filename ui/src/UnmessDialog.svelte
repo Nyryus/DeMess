@@ -5,7 +5,7 @@
   export const fmtWindow = (m: number) => (m < 60 ? count(m, "minuto", "minuti") : count(m / 60, "ora", "ore"));
   export const levels = {
     strict: ["Solo quasi identiche", "Stessa inquadratura e stesso soggetto, come in una raffica."],
-    normal: ["Normale", "Stessa scena, anche se qualcuno si è mosso o l'inquadratura cambia un po'."],
+    normal: ["Normale", "Quasi la stessa inquadratura, anche se qualcuno si è mosso."],
     wide: ["Anche altre inquadrature", "Stesso posto visto da più lontano o da un altro lato."],
   } as const;
 </script>

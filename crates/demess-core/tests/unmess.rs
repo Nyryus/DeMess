@@ -223,6 +223,26 @@ fn strict_wants_the_same_subject_and_not_just_the_same_background() {
 }
 
 #[test]
+fn turning_the_camera_is_another_framing() {
+    let w = world();
+    // Una panoramica larga tre scene, inquadrata in tre punti.
+    let mut wide = image::RgbImage::new(2400, 600);
+    for i in 0..3 {
+        imageops::replace(&mut wide, &common::scene(i + 1, 0), i as i64 * 800, 0);
+    }
+    for (i, x) in [0, 100, 460].into_iter().enumerate() {
+        common::save(&imageops::crop_imm(&wide, x, 0, 800, 600).to_image(), &w.root.join(format!("A/IMG_20230514_10000{i}.jpg")));
+    }
+    let lib = open(&w);
+    let ids: Vec<i64> = lib.list(None).iter().map(|f| f.id).collect();
+    let sizes = |level| {
+        let u = similar::find(&lib, &ids, Options { minutes: 10, level, undated: false, remember: true }, &task()).unwrap();
+        u.sets.iter().map(|s| s.shots.len()).collect::<Vec<_>>()
+    };
+    assert_eq!((sizes(Level::Normal), sizes(Level::Wide)), (vec![2], vec![3]));
+}
+
+#[test]
 fn choices_are_remembered_until_asked_to_forget() {
     let w = world();
     for (i, shift) in [0, 6, 12].into_iter().enumerate() {
