@@ -308,3 +308,54 @@ fn delete_album_only_when_empty_and_undo() {
     assert!(ops::delete_album(&lib, "Vuoto").is_err());
     assert_index_matches_disk(&w, &lib);
 }
+
+#[test]
+fn move_album_and_undo() {
+    let w = world();
+    photo(&w.root.join("Vuoto/Compleanno/b.png"), 60);
+    let lib = open(&w);
+    let before = snapshot(&w.root);
+    let bad = [
+        ("Viaggi", "Viaggi"),
+        ("Viaggi", "Viaggi/Conero"),
+        ("Viaggi/Conero", "Viaggi"),
+        ("Viaggi", ""),
+        ("Compleanno", "Vuoto"), // lì ce n'è già una con lo stesso nome
+        ("", "Vuoto"),
+        ("Inesistente", "Vuoto"),
+        ("Compleanno", "Inesistente"),
+        ("../telefono", ""),
+        ("Compleanno", ".."),
+    ];
+    for (album, into) in bad {
+        assert!(ops::move_album(&lib, album, into).is_err(), "{album} in {into}");
+    }
+    assert_eq!(before, snapshot(&w.root));
+    assert_eq!(ops::history(&lib).unwrap().len(), 0);
+
+    // Con le sottocartelle e i file che DeMess non mostra.
+    let ids = |l: &Library| l.list(None).into_iter().map(|f| (f.id, f.name)).collect::<BTreeMap<_, _>>();
+    let same = ids(&lib);
+    let a = ops::move_album(&lib, "Viaggi", "Compleanno").unwrap();
+    assert_eq!(a.album, "Compleanno/Viaggi");
+    assert!(w.root.join("Compleanno/Viaggi/Conero/IMG_20220810_100000.jpg").exists());
+    assert_index_matches_disk(&w, &lib);
+    let b = ops::move_album(&lib, "Compleanno/Viaggi/Conero", "").unwrap();
+    assert_eq!(b.album, "Conero");
+    assert_index_matches_disk(&w, &lib);
+    assert_eq!(same, ids(&lib));
+
+    ops::undo(&lib, b.batch, &task()).unwrap();
+    ops::undo(&lib, a.batch, &task()).unwrap();
+    assert_eq!(before, snapshot(&w.root));
+    assert_index_matches_disk(&w, &lib);
+}
+
+#[test]
+fn album_cover_is_the_oldest_photo() {
+    let w = world();
+    let lib = open(&w);
+    let cover = |p: &str| lib.albums().into_iter().find(|a| a.path == p).unwrap().cover.map(|f| f.name);
+    assert_eq!(cover("Viaggi/Conero").as_deref(), Some("IMG_20220810_100000.jpg"));
+    assert_eq!(cover("Viaggi"), None);
+}
