@@ -1,7 +1,7 @@
 //! Copia, sposta, rinomina e annulla. Ogni operazione è scritta nel registro prima di toccare i file.
 
 use crate::fsx;
-use crate::library::{examine, mtime_ms, Found, Library};
+use crate::library::{examine, mtime_ms, split_rel, Found, Library};
 use crate::meta::{self, Meta};
 use crate::plan::{sidecar_names, Plan};
 use crate::{convert, retouch, trash, Task};
@@ -515,9 +515,65 @@ pub fn rename_album(lib: &Library, from: &str, to: &str) -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, Serialize)]
+pub struct MovedAlbum {
+    /// Percorso nuovo della cartella.
+    pub album: String,
+    pub batch: i64,
+}
+
+/// Sposta una cartella, con tutto quello che contiene, dentro un'altra; `into` vuoto è la cartella principale.
+pub fn move_album(lib: &Library, album: &str, into: &str) -> Result<MovedAlbum> {
+    let known = lib.albums();
+    let is_known = |p: &str| !p.is_empty() && known.iter().any(|a| a.path == p);
+    for p in [album, into] {
+        if !is_known(p) && (p == album || !into.is_empty()) {
+            bail!("«{p}» non è una cartella di questa libreria");
+        }
+        if !lib.abs(p).is_dir() {
+            bail!("«{p}» non c'è più sul disco");
+        }
+    }
+    if into == album || into.starts_with(&format!("{album}/")) {
+        bail!("una cartella non può finire dentro sé stessa");
+    }
+    let (parent, name) = split_rel(album);
+    if parent == into {
+        bail!("«{name}» è già lì");
+    }
+    let to = if into.is_empty() { name.to_string() } else { format!("{into}/{name}") };
+    let (src, dst) = (lib.abs(album), lib.abs(&to));
+    if dst.exists() {
+        bail!("«{to}» esiste già");
+    }
+    let place = if into.is_empty() { "nella cartella principale".to_string() } else { format!("in «{into}»") };
+    let label = format!("Spostata la cartella «{album}» {place}");
+    let batch = logged(lib, &label, &[("rename_dir", album, &to)], || rename_dir(lib, album, &to, &src, &dst))?;
+    Ok(MovedAlbum { album: to, batch })
+}
+
+/// Windows non sposta una cartella finché è aperto un file che contiene, ad esempio per farne la miniatura:
+/// se è occupata si riprova per un paio di secondi.
+fn rename_busy(src: &Path, dst: &Path) -> std::io::Result<()> {
+    const SHARING_VIOLATION: i32 = 32;
+    let mut tries = 20;
+    loop {
+        match fsx::rename_new(src, dst) {
+            Err(e) if cfg!(windows)
+                && tries > 0
+                && (e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(SHARING_VIOLATION)) =>
+            {
+                tries -= 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            r => return r,
+        }
+    }
+}
+
 fn rename_dir(lib: &Library, from: &str, to: &str, src: &Path, dst: &Path) -> Result<()> {
     fs::create_dir_all(dst.parent().context("destinazione senza cartella")?)?;
-    fsx::rename_new(src, dst).context("la cartella è aperta in un altro programma, oppure non è modificabile")?;
+    rename_busy(src, dst).context("la cartella è aperta in un altro programma, oppure non è modificabile")?;
     let prefix = format!("{from}/");
     let moves: Vec<_> = lib
         .list(None)

@@ -34,4 +34,6 @@ export function fmtSize(bytes: number) {
 }
 
 export const leaf = (album: string) => album.split("/").at(-1)!;
+/** La cartella che contiene un album; vuota per quella principale. */
+export const parentOf = (album: string) => album.slice(0, Math.max(0, album.lastIndexOf("/")));
 export const albumTitle = (album: string) => (album === "" ? "Da ordinare" : leaf(album));

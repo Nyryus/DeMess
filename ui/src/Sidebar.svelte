@@ -9,7 +9,6 @@
   let { openFolder, add }: { openFolder: () => void; add: (kind: "files" | "folder") => void } = $props();
 
   let filter = $state("");
-  let closed = $state<Record<string, boolean>>({});
 
   const size = (a: Album) => a.photos + a.videos;
   const total = $derived(store.albums.reduce((n, a) => n + size(a), 0));
@@ -23,7 +22,7 @@
       const parts = p.split("/");
       for (let i = 1; i < parts.length; i++) parents.add(parts.slice(0, i).join("/"));
     }
-    for (const p of parents) if (!byPath.has(p)) byPath.set(p, { path: p, photos: 0, videos: 0, from: null, to: null });
+    for (const p of parents) if (!byPath.has(p)) byPath.set(p, { path: p, photos: 0, videos: 0, from: null, to: null, cover: null });
     const q = filter.trim().toLowerCase();
     const cmp = new Intl.Collator("it", { numeric: true }).compare;
     return [...byPath.values()]
@@ -41,17 +40,21 @@
   });
   function hidden(path: string) {
     const parts = path.split("/");
-    return parts.some((_, i) => i > 0 && closed[parts.slice(0, i).join("/")]);
+    return parts.some((_, i) => i > 0 && store.closed[parts.slice(0, i).join("/")]);
   }
-  // Fermarsi su un album chiuso con le foto in mano lo apre, per arrivare a quelli che contiene.
+  // Fermarsi su un album chiuso con qualcosa in mano lo apre, per arrivare a quelli che contiene.
   $effect(() => {
     const path = drag.over;
-    if (path === null || !closed[path]) return;
-    const t = setTimeout(() => (closed[path] = false), 700);
+    if (path === null || path === drag.folder || !store.closed[path]) return;
+    const t = setTimeout(() => (store.closed[path] = false), 700);
     return () => clearTimeout(t);
   });
   const active = (p: string | null) => store.view === "library" && store.album === p;
   const locked = $derived(store.view === "plan" || store.view === "unmess");
+
+  function press(path: string, e: PointerEvent) {
+    if (!locked && !store.task) drag.pressFolder(e, path, (into) => store.moveAlbum(path, into));
+  }
 
   /** Menu del tasto destro: su una cartella, oppure nello spazio libero dell'elenco (`path` vuoto). */
   let menu = $state.raw<{ path: string; full: boolean; x: number; y: number } | null>(null);
@@ -95,7 +98,7 @@
     if (!album) return;
     // La cartella nuova deve vedersi, anche se era chiusa quella che la contiene.
     filter = "";
-    album.split("/").forEach((_, i, parts) => (closed[parts.slice(0, i).join("/")] = false));
+    store.reveal(album);
     await tick();
     tree.querySelector(`[data-album="${CSS.escape(album)}"]`)?.scrollIntoView({ block: "nearest" });
   }
@@ -104,8 +107,9 @@
   }
 </script>
 
-<nav class={{ dropping: drag.lead }}>
-  <button class="root" onclick={openFolder} title={`${store.root}\nApri un'altra cartella`} disabled={!!store.task || locked}>
+<nav class={{ dropping: drag.active }}>
+  <!-- Con una cartella in mano il nome della libreria la riceve, per portarla fuori da quelle che la contengono. -->
+  <button class={["root", { ready: drag.folder !== null, target: drag.target === "" }]} data-album={drag.folder !== null ? "" : undefined} onclick={openFolder} title={`${store.root}\nApri un'altra cartella`} disabled={!!store.task || locked}>
     <IconAlbumOpen /><span class="clip">{store.root?.split(/[\\/]/).filter(Boolean).at(-1) ?? store.root}</span>
     <span class="dim">Cambia</span>
   </button>
@@ -136,19 +140,19 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="tree" data-albums bind:this={tree} oncontextmenu={openMenu}>
     {#each rows as a (a.path)}
-      <div class={["line", { target: drag.target === a.path }]} data-album={a.path} style:padding-left={`${a.depth * 14}px`}>
+      <div class={["line", { target: drag.target === a.path, taken: drag.folder === a.path }]} data-album={a.path} style:padding-left={`${a.depth * 14}px`}>
         {#if a.parent && !filter}
           <button
             class="plain twist"
-            aria-label={closed[a.path] ? "Espandi" : "Comprimi"}
-            onclick={() => (closed[a.path] = !closed[a.path])}
+            aria-label={store.closed[a.path] ? "Espandi" : "Comprimi"}
+            onclick={() => (store.closed[a.path] = !store.closed[a.path])}
           >
-            <IconTwist class={closed[a.path] ? "shut" : ""} />
+            <IconTwist class={store.closed[a.path] ? "shut" : ""} />
           </button>
         {:else}
           <span class="twist"></span>
         {/if}
-        <button class={["row", { active: active(a.path) }]} title={a.path} onclick={() => store.select(a.path)} disabled={locked}>
+        <button class={["row", { active: active(a.path) }]} title={a.path} onpointerdown={(e) => press(a.path, e)} onclick={() => store.select(a.path)} disabled={locked}>
           {#if active(a.path)}<IconAlbumOpen />{:else}<IconAlbum />{/if}<span class="clip">{filter ? a.path : leaf(a.path)}</span>
           <span class="num dim">{a.count ? fmtNum(a.count) : ""}</span>
         </button>
@@ -232,8 +236,10 @@
   .twist :global(.lucide) { width: 14px; height: 14px; }
   .twist :global(.shut) { transform: rotate(-90deg); }
   .target { border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 30%, transparent); box-shadow: inset 0 0 0 2px var(--accent); }
-  /* Con le foto in mano conta solo l'elenco degli album. */
-  .dropping > :not(.tree) { opacity: 0.4; }
+  .taken { opacity: 0.4; }
+  /* Con qualcosa in mano conta solo dove lo si può lasciare. */
+  .dropping > :not(.tree, .ready) { opacity: 0.4; }
+  .ready { border: 1px dashed var(--dim); }
   .dropping .row:hover:not(.active) { background: none; }
   .none { padding: 8px; }
   .menu { position: fixed; inset: auto; margin: 0; min-width: 200px; padding: 4px; background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px #0007; }

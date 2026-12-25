@@ -40,6 +40,8 @@ pub struct AlbumInfo {
     pub videos: usize,
     pub from: Option<i64>,
     pub to: Option<i64>,
+    /// La foto più vecchia, da mostrare come copertina.
+    pub cover: Option<FileRec>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -374,10 +376,19 @@ impl Library {
 
     pub fn albums(&self) -> Vec<AlbumInfo> {
         let files = self.files.read().unwrap();
-        let empty = |p: &str| AlbumInfo { path: p.into(), photos: 0, videos: 0, from: None, to: None };
+        let empty = |p: &str| AlbumInfo { path: p.into(), photos: 0, videos: 0, from: None, to: None, cover: None };
         let mut out: BTreeMap<String, AlbumInfo> =
             self.dirs.read().unwrap().iter().map(|d| (d.clone(), empty(d))).collect();
+        let mut covers: HashMap<&str, &FileRec> = HashMap::new();
         for f in files.values() {
+            if f.meta.kind == Kind::Photo && !f.meta.cloud_only {
+                // Chi non ha data viene dopo.
+                let key = |f: &FileRec| (f.meta.taken.is_none(), f.meta.taken, f.id);
+                let c = covers.entry(&f.album).or_insert(f);
+                if key(f) < key(c) {
+                    *c = f;
+                }
+            }
             let a = out.entry(f.album.clone()).or_insert_with(|| empty(&f.album));
             match f.meta.kind {
                 Kind::Photo => a.photos += 1,
@@ -386,6 +397,11 @@ impl Library {
             if let Some(t) = f.meta.trusted_time() {
                 a.from = Some(a.from.map_or(t, |x| x.min(t)));
                 a.to = Some(a.to.map_or(t, |x| x.max(t)));
+            }
+        }
+        for (album, f) in covers {
+            if let Some(a) = out.get_mut(album) {
+                a.cover = Some(f.clone());
             }
         }
         out.into_values().collect()

@@ -34,6 +34,8 @@ export interface Album {
   videos: number;
   from: number | null;
   to: number | null;
+  /** La foto più vecchia. */
+  cover: Photo | null;
 }
 export interface PlanItem {
   path: string;
@@ -225,6 +227,8 @@ export const api = {
   createAlbum: (name: string) => invoke<{ album: string; batch: number }>("create_album", { name }),
   deleteAlbum: (album: string) => invoke<number>("delete_album", { album }),
   renameAlbum: (from: string, to: string) => invoke<void>("rename_album", { from, to }),
+  /** Sposta una cartella dentro `into`, vuoto per la cartella principale. */
+  moveAlbum: (album: string, into: string) => invoke<{ album: string; batch: number }>("move_album", { album, into }),
   history: () => invoke<HistoryEntry[]>("history"),
   undo: (batch: number) => invoke<{ restored: number; skipped: string[] }>("undo", { batch }),
   cancel: () => invoke<void>("cancel"),

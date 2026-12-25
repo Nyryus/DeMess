@@ -88,6 +88,7 @@ fn main() {
             commands::create_album,
             commands::delete_album,
             commands::rename_album,
+            commands::move_album,
             commands::history,
             commands::undo,
             commands::cancel,

@@ -1,9 +1,18 @@
 import { api, type Album, type Edit, type Photo, type RetouchReport, type RetouchRequest, type Viewable, type Plan, type Progress, type Sort, type Unmess, type UnmessOptions, type ViewerChoice } from "./api";
-import { count, fmtSize } from "./format";
+import { count, fmtSize, leaf } from "./format";
 
 export type View = "library" | "plan" | "history" | "unmess" | "settings";
 
 const names = new Intl.Collator("it", { numeric: true });
+
+/** Una cartella dentro quella aperta. I numeri contano anche quello che sta più in fondo. */
+export interface Subfolder {
+  path: string;
+  name: string;
+  folders: number;
+  items: number;
+  cover: Photo | null;
+}
 
 class Store {
   root = $state<string | null>(null);
@@ -11,6 +20,25 @@ class Store {
   albums = $state.raw<Album[]>([]);
   /** Album aperto; `null` per tutte le foto. */
   album = $state<string | null>(null);
+  /** Cartelle chiuse nell'albero della colonna di sinistra. */
+  closed = $state<Record<string, boolean>>({});
+  /** Le cartelle dentro l'album aperto. "Tutte le foto" e "Da ordinare" non ne mostrano. */
+  subfolders = $derived.by(() => {
+    if (!this.album) return [];
+    const prefix = `${this.album}/`;
+    const found = new Map<string, Subfolder & { inner: Set<string> }>();
+    for (const a of this.albums) {
+      if (!a.path.startsWith(prefix)) continue;
+      const [name, inner] = a.path.slice(prefix.length).split("/");
+      let f = found.get(name);
+      if (!f) found.set(name, (f = { path: prefix + name, name, folders: 0, items: 0, cover: null, inner: new Set() }));
+      if (inner) f.inner.add(inner);
+      f.items += a.photos + a.videos;
+      // Gli album arrivano in ordine di percorso: la copertina propria viene prima di quelle più in fondo.
+      f.cover ??= a.cover;
+    }
+    return [...found.values()].map((f) => ({ ...f, folders: f.inner.size })).sort((a, b) => names.compare(a.name, b.name));
+  });
   photos = $state.raw<Photo[]>([]);
   sort = $state<Sort>({ by: "date", desc: false, ...JSON.parse(localStorage.getItem("sort") ?? "{}") });
   /** Le foto dell'album aperto, nell'ordine scelto. */
@@ -82,8 +110,14 @@ class Store {
   async select(album: string | null) {
     this.view = "library";
     this.album = album;
+    if (album) this.reveal(album);
     const photos = await api.photos(album);
     if (this.album === album) this.photos = photos;
+  }
+
+  /** Apre nell'albero le cartelle che ne contengono una, perché si veda. */
+  reveal(album: string) {
+    album.split("/").forEach((_, i, parts) => (this.closed[parts.slice(0, i).join("/")] = false));
   }
 
   async open(path: string) {
@@ -184,6 +218,23 @@ class Store {
       }
     });
     if (batch !== undefined) this.notify(`Cancellata la cartella «${album}»`, { undo: batch });
+  }
+
+  /** Sposta una cartella dentro un'altra, o in quella principale se `into` è vuoto. */
+  async moveAlbum(from: string, into: string) {
+    const r = await this.run("Sposto la cartella", async () => {
+      try {
+        const r = await api.moveAlbum(from, into);
+        // L'album aperto e le cartelle chiuse seguono lo spostamento.
+        const follow = (p: string) => (p === from || p.startsWith(`${from}/`) ? r.album + p.slice(from.length) : p);
+        if (this.album) this.album = follow(this.album);
+        this.closed = Object.fromEntries(Object.entries(this.closed).map(([p, shut]) => [follow(p), shut]));
+        return r;
+      } finally {
+        await this.refresh();
+      }
+    });
+    if (r) this.notify(`Cartella «${leaf(from)}» spostata ${into ? `in «${into}»` : "nella cartella principale"}`, { undo: r.batch });
   }
 
   /** Sposta le foto in un album. */

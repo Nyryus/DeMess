@@ -62,7 +62,7 @@ input[type="text"] {
 }
 select { font: inherit; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 8px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* Mentre si trascinano foto il puntatore resta lo stesso ovunque passi. */
+/* Mentre si trascina il puntatore resta lo stesso ovunque passi. */
 .dragging, .dragging * { cursor: grabbing !important; user-select: none; }
 .dim { color: var(--dim); }
 .num { font-variant-numeric: tabular-nums; }

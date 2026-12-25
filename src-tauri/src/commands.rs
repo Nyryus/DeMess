@@ -3,7 +3,7 @@ use demess_core::choices::{self, Choice};
 use demess_core::convert::{self, ConvertReport};
 use demess_core::drafts::{self, Draft};
 use demess_core::library::{AlbumInfo, FileRec, Library, ScanReport};
-use demess_core::ops::{self, ApplyReport, Assignment, CreatedAlbum, DiscardReport, HistoryEntry, Mode, UndoReport};
+use demess_core::ops::{self, ApplyReport, Assignment, CreatedAlbum, DiscardReport, HistoryEntry, Mode, MovedAlbum, UndoReport};
 use demess_core::plan::{self, Plan, Source};
 use demess_core::retouch::{self, RetouchReport};
 use demess_core::reveal;
@@ -114,6 +114,14 @@ fn warm(app: &AppHandle, lib: Arc<Library>) {
         };
         lib.warm_thumbnails(&Task { report: &report, cancel: &stop });
     });
+}
+
+/// Sospende le miniature mentre si spostano cartelle: tengono aperti i file, e cercano le foto dov'erano prima.
+fn without_warming<T>(app: &AppHandle, lib: &Arc<Library>, f: impl FnOnce() -> T) -> T {
+    app.state::<App>().warm.lock().unwrap().store(true, Ordering::Relaxed);
+    let r = f();
+    warm(app, lib.clone());
+    r
 }
 
 #[tauri::command]
@@ -250,7 +258,14 @@ pub async fn delete_album(app: AppHandle, album: String) -> Res<i64> {
 #[tauri::command]
 pub async fn rename_album(app: AppHandle, from: String, to: String) -> Res<()> {
     let lib = library(&app)?;
-    long(app, move |_, _| ops::rename_album(&lib, &from, &to)).await
+    long(app, move |app, _| without_warming(app, &lib, || ops::rename_album(&lib, &from, &to))).await
+}
+
+/// Sposta una cartella dentro un'altra, o in quella principale se `into` è vuoto.
+#[tauri::command]
+pub async fn move_album(app: AppHandle, album: String, into: String) -> Res<MovedAlbum> {
+    let lib = library(&app)?;
+    long(app, move |app, _| without_warming(app, &lib, || ops::move_album(&lib, &album, &into))).await
 }
 
 #[tauri::command]
@@ -261,7 +276,7 @@ pub async fn history(app: AppHandle) -> Res<Vec<HistoryEntry>> {
 #[tauri::command]
 pub async fn undo(app: AppHandle, batch: i64) -> Res<UndoReport> {
     let lib = library(&app)?;
-    long(app, move |_, task| ops::undo(&lib, batch, task)).await
+    long(app, move |app, task| without_warming(app, &lib, || ops::undo(&lib, batch, task))).await
 }
 
 #[tauri::command]
