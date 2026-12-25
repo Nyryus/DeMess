@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Photo } from "./api";
+  import { drag } from "./drag.svelte";
   import { fmtMonth } from "./format";
   import Thumb from "./Thumb.svelte";
 
@@ -10,6 +11,7 @@
     selected,
     onselect,
     onopen,
+    ondrop,
   }: {
     photos: Photo[];
     /** Divide per mese: ha senso solo in ordine di data. */
@@ -18,6 +20,8 @@
     selected: Set<number>;
     onselect: (s: Set<number>) => void;
     onopen: (index: number) => void;
+    /** Foto lasciate su un album della colonna di sinistra; assente quando non si possono spostare. */
+    ondrop?: (photos: Photo[], album: string) => void;
   } = $props();
 
   const GAP = 4;
@@ -99,6 +103,10 @@
     if (e.shiftKey || e.ctrlKey || e.metaKey || selected.size) toggle(i, e);
     else onopen(i);
   }
+  /** Una foto selezionata porta con sé tutta la selezione, una non selezionata va da sola. */
+  function press(p: Photo, e: PointerEvent) {
+    if (ondrop) drag.press(e, p, () => (selected.has(p.id) ? photos.filter((q) => selected.has(q.id)) : [p]), ondrop);
+  }
   function toggleMonth(r: Row) {
     const s = new Set(selected);
     const ids = photos.slice(r.from, r.to).map((p) => p.id);
@@ -119,8 +127,8 @@
       {:else}
         <div class="cells" style:transform={`translateY(${r.y}px)`} style:gap={`${GAP}px`}>
           {#each photos.slice(r.from, r.to) as p, k (p.id)}
-            <div class={["cell", { on: selected.has(p.id) }]} style:width={`${layout.cell}px`} style:height={`${layout.cell}px`}>
-              <button class="open" aria-label={p.name} title={p.name} onclick={(e) => click(r.from + k, e)}>
+            <div class={["cell", { on: selected.has(p.id), taken: drag.ids.has(p.id) }]} style:width={`${layout.cell}px`} style:height={`${layout.cell}px`}>
+              <button class="open" aria-label={p.name} title={p.name} onpointerdown={(e) => press(p, e)} onclick={(e) => click(r.from + k, e)}>
                 <Thumb origin="lib" id={p.id} hash={p.hash} name={p.name} meta={p.meta} />
               </button>
               <button class="check" role="checkbox" aria-checked={selected.has(p.id)} aria-label={`Seleziona ${p.name}`} onclick={(e) => toggle(r.from + k, e)}>
@@ -147,6 +155,7 @@
   .open:focus-visible { outline-offset: -3px; }
   .on .open { inset: 9px; width: calc(100% - 18px); }
   .on { background: color-mix(in srgb, var(--accent) 38%, var(--panel)); }
+  .taken { opacity: 0.4; }
   .check { position: absolute; left: 6px; top: 6px; width: 24px; height: 24px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 2px solid #fff; background: #0007; color: transparent; opacity: 0; }
   .cell:hover .check, .check:focus-visible, .on .check { opacity: 1; }
   .on .check { background: var(--accent); color: var(--on-accent); }

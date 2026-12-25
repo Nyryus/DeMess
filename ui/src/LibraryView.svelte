@@ -1,6 +1,6 @@
 <script lang="ts">
   import AlbumPicker from "./AlbumPicker.svelte";
-  import { api, type ApplyReport, type Sort } from "./api";
+  import { api, type Sort } from "./api";
   import { albumTitle, count, fmtRange } from "./format";
   import ConvertDialog from "./ConvertDialog.svelte";
   import Grid from "./Grid.svelte";
@@ -46,22 +46,10 @@
   const unmessable = $derived(store.photos.filter((p) => p.meta.kind === "photo" && (!selected.size || selected.has(p.id))));
   const propose = () => store.analyze(() => api.analyzeLibrary(chosen));
 
-  function report(r: ApplyReport | undefined, album: string) {
-    if (!r) return;
-    const n = r.moved + r.copied;
-    if (r.errors.length) {
-      store.notify(`${count(n, "file spostato", "file spostati")}, ${r.errors.length} non riusciti`, { details: r.errors, error: true, undo: r.batch ?? undefined });
-    } else if (n) {
-      store.notify(`${count(n, "file spostato", "file spostati")} in «${album}»`, { undo: r.batch ?? undefined });
-    }
-  }
-  async function move() {
-    const album = target;
-    const ids = [...selected];
-    dialog = null;
-    report(await store.run("Sposto", () => api.move(ids, album)), album);
-    selected = new Set();
-    await store.refresh();
+  async function move(ids: number[], album: string) {
+    await store.move(ids, album);
+    // La selezione ha fatto il suo lavoro, a meno che si sia trascinata un'altra foto.
+    if (ids.some((id) => selected.has(id))) selected = new Set();
   }
   async function rename() {
     const from = store.album!;
@@ -106,7 +94,7 @@
     {#if selected.size}
       <h1 class="num">{count(selected.size, "selezionata", "selezionate")}</h1>
       <div class="tools">
-        <button class="primary" onclick={() => { target = ""; dialog = "move"; }} disabled={!!store.task}><IconMove />Sposta in un album</button>
+        <button class="primary" onclick={() => { target = ""; dialog = "move"; }} disabled={!!store.task} title="Puoi anche trascinare le foto su un album a sinistra"><IconMove />Sposta in un album</button>
         <button onclick={propose} disabled={!!store.task}><IconPropose />Proponi dove metterle</button>
         <button onclick={() => (dialog = "unmess")} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere"><IconUnmess />Unmess</button>
         <button onclick={() => (dialog = "convert")} disabled={!!store.task || !store.photos.length} title="Passa a JPEG XL per risparmiare spazio, o torna a JPG"><IconConvert />Converti</button>
@@ -149,7 +137,7 @@
   <div class="body">
     {#if store.photos.length}
       {#key `${store.album}/${store.sort.by}/${store.sort.desc}`}
-        <Grid bind:this={grid} photos={store.sorted} grouped={store.sort.by === "date"} {side} {selected} onselect={(s) => (selected = s)} onopen={open} />
+        <Grid bind:this={grid} photos={store.sorted} grouped={store.sort.by === "date"} {side} {selected} onselect={(s) => (selected = s)} onopen={open} ondrop={store.task ? undefined : (photos, album) => move(photos.map((p) => p.id), album)} />
       {/key}
     {:else if !store.task}
       <div class="empty">
@@ -176,7 +164,7 @@
   <ConvertDialog photos={selected.size ? store.photos.filter((p) => selected.has(p.id)) : store.photos} onclose={() => (dialog = null)} />
 {:else if dialog}
   <dialog {@attach modal} onclose={() => (dialog = null)}>
-    <form method="dialog" onsubmit={(e) => { e.preventDefault(); if (dialog === "move") move(); else rename(); }}>
+    <form method="dialog" onsubmit={(e) => { e.preventDefault(); if (dialog === "move") { dialog = null; move([...selected], target); } else rename(); }}>
       {#if dialog === "move"}
         <h1>Sposta {count(selected.size, "elemento", "elementi")}</h1>
         <AlbumPicker value={target} onpick={(a) => (target = a)} autofocus />
