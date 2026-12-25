@@ -133,6 +133,27 @@ fn add_copies_with_companions_and_undo_restores_everything() {
 }
 
 #[test]
+fn an_added_folder_can_keep_its_layout() {
+    let w = world();
+    photo(&w.source.join("Web/Gara/IMG_20231007_100000.jpg"), 50);
+    photo(&w.source.join("sciolta.png"), 51);
+    let lib = open(&w);
+    let mut plan = analyze(&lib, Source::Paths(vec![w.source.clone()]), &task()).unwrap();
+    assert!(plan.groups.iter().all(|g| !g.candidates[0].album.contains("DCIM") && !g.candidates[0].album.contains("Web")));
+    plan.groups = std::mem::take(&mut plan.kept);
+    let r = ops::apply(&lib, &plan, &accept(&plan), Mode::Copy, &task()).unwrap();
+    assert_eq!((r.copied, r.errors.len()), (16, 0));
+    for f in ["DCIM/IMG_20230514_100000.jpg", "Web/Gara/IMG_20231007_100000.jpg", "telefono/sciolta.png"] {
+        assert!(w.root.join(f).exists(), "{f}");
+    }
+    assert_index_matches_disk(&w, &lib);
+
+    // Le foto già in libreria e i file scelti uno per uno non hanno una disposizione da tenere.
+    let one = analyze(&lib, Source::Paths(vec![w.source.join("sciolta.png")]), &task()).unwrap();
+    assert!(one.kept.is_empty());
+}
+
+#[test]
 fn undo_keeps_a_copy_whose_original_is_gone() {
     let w = world();
     let lib = open(&w);
