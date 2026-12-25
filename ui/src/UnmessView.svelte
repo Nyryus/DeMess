@@ -109,12 +109,15 @@
     focus = i;
     if (isRetouch(i)) {
       setAdd(i, !add[current].has(i));
+      if (!add[current].size && drop[current].size === set!.shots.length) setDrop(undecided());
       return;
     }
     const next = new Set(drop[current]);
     if (!next.delete(i)) next.add(i);
     setDrop(next);
   }
+  /** Gli scarti di partenza, più le foto già tolte dalla vista. */
+  const undecided = () => new Set([...suggested(set!), ...[...gone[current]].filter((i) => !isRetouch(i))]);
   function setAdd(i: number, on: boolean, group = current) {
     const next = new Set(add[group]);
     if (on) next.add(i);
@@ -143,9 +146,13 @@
       advanced = Date.now();
       return;
     }
-    const next = new Set(drop[current]);
-    if (isRetouch(i)) setAdd(i, false);
-    else next.add(i);
+    let next = new Set(drop[current]);
+    if (!isRetouch(i)) next.add(i);
+    else {
+      setAdd(i, false);
+      // Tolta la versione che le aveva sostituite, le foto tornano alla proposta di partenza.
+      if (!add[current].size && next.size === set.shots.length) next = undecided();
+    }
     // Tolta l'unica da tenere, sulle altre non si è ancora deciso: restano tutte.
     if (left.every((k) => (isRetouch(k) ? !add[current].has(k) : next.has(k)))) left.forEach((k) => next.delete(k));
     drop = drop.map((d, g) => (g === current ? next : d));
@@ -175,8 +182,12 @@
     put(current, id, { edit, suggested, notes: suggested ? p.notes : describe({ edit }) });
     focus = id;
   }
-  /** Mette una versione ritoccata nel gruppo, già scelta. */
+  /**
+   * Mette una versione ritoccata nel gruppo, già scelta. Quando compare prende il posto di tutte le foto, che
+   * passano agli scarti. Se il gruppo è confermato, o se la versione si aggiorna soltanto, quelle scelte restano.
+   */
   function put(group: number, i: number, r: Retouch) {
+    if (!confirmed[group] && !add[group].has(i)) drop = drop.map((d, g) => (g === group ? new Set(sets[g].shots.keys()) : d));
     retouched = retouched.map((m, g) => (g === group ? new Map(m).set(i, r) : m));
     const left = new Set(gone[group]);
     left.delete(i);
