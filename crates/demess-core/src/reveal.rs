@@ -18,9 +18,14 @@ mod system {
     use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
     use std::process::Command;
-    use windows::core::Result;
-    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
-    use windows::Win32::UI::Shell::SHOpenFolderAndSelectItems;
+    use std::time::Duration;
+    use windows::core::{Interface, Result};
+    use windows::Win32::Foundation::{E_INVALIDARG, HWND};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IServiceProvider, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
+        COINIT_DISABLE_OLE1DDE,
+    };
+    use windows::Win32::UI::Shell::*;
     use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
 
     pub fn open_dir(dir: &Path) -> std::io::Result<()> {
@@ -38,17 +43,77 @@ mod system {
         Command::new("explorer.exe").raw_arg(arg).spawn().map(|_| ()).map_err(|e| e.to_string())
     }
 
-    /// La richiesta che Windows offre ai programmi: il risultato dice se è andata, `explorer.exe` no.
     fn ask_shell(file: &Path) -> Result<()> {
-        // SAFETY: COM vale per tutto il thread; l'elenco è liberato prima di chiuderlo.
+        // SAFETY: COM vale per tutto il thread; ogni oggetto è liberato prima di chiuderlo.
         unsafe {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).ok()?;
             // La finestra è di un altro programma, che senza permesso resterebbe dietro a DeMess.
             let _ = AllowSetForegroundWindow(ASFW_ANY);
-            let shown = Pidl::of(file).and_then(|item| SHOpenFolderAndSelectItems(item.0, None, 0));
+            let shown = open_selected(file);
             CoUninitialize();
             shown
         }
+    }
+
+    /// La richiesta che Windows offre ai programmi. Risponde che è andata anche quando la finestra,
+    /// appena aperta, perde la selezione perché sta ancora leggendo la cartella: va controllata.
+    unsafe fn open_selected(file: &Path) -> Result<()> {
+        let item = Pidl::of(file)?;
+        let folder = Pidl::of(file.parent().ok_or(E_INVALIDARG)?)?;
+        let folder: IShellItem = SHCreateItemFromIDList(folder.0)?;
+        let before: Vec<HWND> = views(&folder).unwrap_or_default().into_iter().map(|(w, _)| w).collect();
+        SHOpenFolderAndSelectItems(item.0, None, 0)?;
+        // La cartella ormai è aperta: se il controllo non riesce non c'è altro da fare.
+        let _ = keep_selected(&folder, &before, &item);
+        Ok(())
+    }
+
+    /// Finché la selezione non regge per due controlli di fila la ripete nella finestra aperta.
+    /// Non ripete l'apertura, che su Windows 11 aggiungerebbe un'altra finestra.
+    unsafe fn keep_selected(folder: &IShellItem, before: &[HWND], item: &Pidl) -> Result<()> {
+        let child = ILFindLastID(item.0);
+        let mut held = 0;
+        for _ in 0..30 {
+            let mut open = views(folder)?;
+            // Le altre finestre sulla stessa cartella non si toccano, se ne è nata una nuova.
+            if open.iter().any(|(w, _)| !before.contains(w)) {
+                open.retain(|(w, _)| !before.contains(w));
+            }
+            let selected = |v: &IFolderView2| v.GetSelectionState(child).is_ok_and(|s| s & SVSI_SELECT.0 as u32 != 0);
+            if open.iter().any(|(_, v)| selected(v)) {
+                held += 1;
+                if held == 2 {
+                    break;
+                }
+            } else if let Some((_, view)) = open.first() {
+                held = 0;
+                let flags = SVSI_SELECT.0 | SVSI_DESELECTOTHERS.0 | SVSI_ENSUREVISIBLE.0 | SVSI_FOCUSED.0;
+                let _ = view.cast::<IShellView>()?.SelectItem(child, flags as u32);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    }
+
+    /// Le viste di Esplora file aperte su quella cartella, ognuna con la sua finestra.
+    unsafe fn views(folder: &IShellItem) -> Result<Vec<(HWND, IFolderView2)>> {
+        let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
+        let view = |i: i32| -> Result<(HWND, IFolderView2)> {
+            let services: IServiceProvider = windows.Item(&i.into())?.cast()?;
+            let browser: IShellBrowser = services.QueryService(&SID_STopLevelBrowser)?;
+            let shell = browser.QueryActiveShellView()?;
+            let view: IFolderView2 = shell.cast()?;
+            let id = view.GetFolder::<IPersistFolder2>()?.GetCurFolder()?;
+            let shown = SHCreateItemFromIDList::<IShellItem>(id);
+            CoTaskMemFree(Some(id as *const _));
+            let hint = SICHINT_CANONICAL.0 | SICHINT_TEST_FILESYSPATH_IF_NOT_EQUAL.0;
+            if shown?.Compare(folder, hint as u32)? != 0 {
+                return Err(E_INVALIDARG.into());
+            }
+            Ok((shell.GetWindow()?, view))
+        };
+        // Le finestre che non mostrano una cartella del disco non rispondono: si saltano.
+        Ok((0..windows.Count()?).filter_map(|i| view(i).ok()).collect())
     }
 }
 
@@ -83,16 +148,20 @@ mod tests {
             return;
         }
         let d = tempfile::tempdir().unwrap();
-        let dir = d.path().join("2023-05 Città, à mare");
-        std::fs::create_dir(&dir).unwrap();
-        for i in 1..=60 {
-            std::fs::write(dir.join(format!("IMG_{i}.jpg")), "x").unwrap();
+        // In una cartella mai vista la finestra può perdere la selezione: si prova con più di una.
+        for album in ["2023-05 Città, à mare", "Natale", "Compleanno"] {
+            let dir = d.path().join(album);
+            std::fs::create_dir(&dir).unwrap();
+            for i in 1..=60 {
+                std::fs::write(dir.join(format!("IMG_{i}.jpg")), "x").unwrap();
+            }
+            show(&dir.join("IMG_50.jpg")).unwrap();
+            assert_eq!(selected(&dir, "IMG_50.jpg"), "IMG_50.jpg", "{album}");
         }
-        // La seconda volta la cartella è già aperta, con un'altra foto selezionata.
-        for name in ["IMG_50.jpg", "IMG_7.jpg"] {
-            show(&dir.join(name)).unwrap();
-            assert_eq!(selected(&dir, name), name);
-        }
+        // La cartella è già aperta, con un'altra foto selezionata.
+        let dir = d.path().join("Natale");
+        show(&dir.join("IMG_7.jpg")).unwrap();
+        assert_eq!(selected(&dir, "IMG_7.jpg"), "IMG_7.jpg");
     }
 
     /// I file selezionati nelle finestre di Esplora file aperte sulla cartella, appena compare quello atteso.

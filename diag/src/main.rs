@@ -32,17 +32,20 @@ fn main() {
         for _ in 0..std::thread::available_parallelism().unwrap().get() { std::thread::spawn(|| loop { std::hint::spin_loop() }); }
     }
     let d = tempfile::tempdir().unwrap();
-    let dir = d.path().join("2023-05 Città, à mare");
-    std::fs::create_dir(&dir).unwrap();
-    for i in 1..=60 { std::fs::write(dir.join(format!("IMG_{i}.jpg")), "x").unwrap(); }
-    dump(&dir, 0);
-    call(dir.join("IMG_50.jpg"));
-    dump(&dir, 18);
-    call(dir.join("IMG_7.jpg"));
-    dump(&dir, 6);
-    let dir2 = d.path().join("seconda");
-    std::fs::create_dir(&dir2).unwrap();
-    for i in 1..=60 { std::fs::write(dir2.join(format!("IMG_{i}.jpg")), "x").unwrap(); }
-    call(dir2.join("IMG_50.jpg"));
-    dump(&dir2, 6);
+    for n in 0..10 {
+        let raw = n % 2 == 1;
+        let dir = d.path().join(format!("{} {n} Città, à mare", if raw { "RAW" } else { "NEW" }));
+        std::fs::create_dir(&dir).unwrap();
+        for i in 1..=60 { std::fs::write(dir.join(format!("IMG_{i}.jpg")), "x").unwrap(); }
+        if raw { call(dir.join("IMG_50.jpg")); } else {
+            let t = Instant::now();
+            let r = reveal::show(&dir.join("IMG_50.jpg"));
+            println!("CALL show -> {r:?} in {:?}", t.elapsed());
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    dump(d.path(), 0);
+    println!("CALL again {:?}", reveal::show(&d.path().join("NEW 0 Città, à mare").join("IMG_7.jpg")));
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    dump(d.path(), 0);
 }
