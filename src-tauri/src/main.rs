@@ -22,6 +22,8 @@ pub struct App {
     /// Cartella passata sulla riga di comando.
     initial: Mutex<Option<PathBuf>>,
     pool: rayon::ThreadPool,
+    /// Le foto in grande non fanno la fila con le miniature.
+    large: rayon::ThreadPool,
 }
 
 fn folder_arg(args: impl Iterator<Item = String>) -> Option<PathBuf> {
@@ -52,6 +54,7 @@ fn main() {
                 warm: Mutex::new(Arc::new(AtomicBool::new(false))),
                 initial: Mutex::new(folder_arg(std::env::args())),
                 pool: rayon::ThreadPoolBuilder::new().num_threads(threads).build()?,
+                large: rayon::ThreadPoolBuilder::new().num_threads(4).build()?,
             });
             Ok(())
         })
@@ -60,7 +63,8 @@ fn main() {
             let state = app.state::<App>();
             let path = req.uri().path().to_string();
             let handle = app.clone();
-            state.pool.spawn(move || responder.respond(photos::respond(&handle.state::<App>(), &path)));
+            let pool = if path.starts_with("/thumb/") { &state.pool } else { &state.large };
+            pool.spawn(move || responder.respond(photos::respond(&handle.state::<App>(), &path)));
         })
         .invoke_handler(tauri::generate_handler![
             commands::start,

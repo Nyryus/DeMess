@@ -63,6 +63,11 @@ fn decode(path: &Path, side: u32) -> Result<Decoded> {
     if bytes.starts_with(&[0xFF, 0xD8]) {
         return decode_jpeg(&bytes, side);
     }
+    // Dopo il controllo sopra, perché alcuni telefoni chiamano .heic anche dei JPEG.
+    if codec::needs_system(path) {
+        let (img, icc) = codec::decode_system(path, side)?;
+        return Ok(Decoded { img, needs_rotation: false, icc: icc.filter(|i| i.len() < 8192) });
+    }
     let reader = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format()?;
     // Solo PNG, WebP e TIFF possono contenere un orientamento EXIF, letto insieme ai metadati.
     Ok(Decoded { img: reader.decode()?, needs_rotation: true, icc: None })
@@ -132,7 +137,8 @@ fn insert_icc(jpeg: &[u8], icc: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Miniatura prodotta da Windows: copre HEIC, RAW e video quando i loro codec sono installati.
+/// Miniatura prodotta da Windows: copre RAW e video quando i loro codec sono installati. È lenta per
+/// le immagini grandi e ne prepara una alla volta.
 #[cfg(windows)]
 fn system_thumbnail(path: &Path, side: u32) -> Result<Decoded> {
     use std::cell::Cell;
