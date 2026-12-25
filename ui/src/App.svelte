@@ -4,6 +4,7 @@
   import { open as pick } from "@tauri-apps/plugin-dialog";
   import { onMount } from "svelte";
   import { api, type Progress } from "./api";
+  import DragGhost from "./DragGhost.svelte";
   import History from "./History.svelte";
   import LibraryView from "./LibraryView.svelte";
   import PlanView from "./PlanView.svelte";
@@ -77,6 +78,7 @@
   </div>
 {/if}
 <Status />
+<DragGhost />
 {#if dragging}
   <div class="drop">{store.root ? "Rilascia per aggiungere queste foto" : "Rilascia per aprire questa cartella"}</div>
 {/if}
