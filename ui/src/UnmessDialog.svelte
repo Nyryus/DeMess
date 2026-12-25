@@ -51,6 +51,10 @@
       <span>Confronta anche le foto senza data<small>Con le altre senza data dello stesso album. Può essere lento.</small></span>
     </label>
     <label>
+      <input type="checkbox" bind:checked={options.retouch} />
+      <span>Proponi versioni ritoccate<small>Raddrizza le foto storte e ritaglia attorno alle persone. Scegli tu se aggiungerle, gli originali non cambiano.</small></span>
+    </label>
+    <label>
       <input type="checkbox" bind:checked={remember} />
       <span>
         Considera scelte precedenti

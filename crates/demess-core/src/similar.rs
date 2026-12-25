@@ -5,6 +5,7 @@ use crate::features::{self, Features};
 use crate::images;
 use crate::library::{FileRec, Library};
 use crate::meta::{is_raw, Kind};
+use crate::retouch::{self, Proposal};
 use crate::{fsx, Task};
 use anyhow::Result;
 use rayon::prelude::*;
@@ -66,6 +67,9 @@ pub struct Options {
     pub undated: bool,
     /// Tiene conto delle scelte già fatte. Se no, dimentica quelle sulle foto in cui si cerca.
     pub remember: bool,
+    /// Per ogni gruppo prova a proporre anche una versione ritoccata della foto consigliata.
+    #[serde(default)]
+    pub retouch: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -93,6 +97,8 @@ pub struct Set {
     pub shots: Vec<Shot>,
     /// Posizione in `shots` della foto consigliata.
     pub best: usize,
+    /// Una versione ritoccata, che esiste solo se la si salva.
+    pub proposal: Option<Proposal>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -204,7 +210,7 @@ pub fn find(lib: &Library, ids: &[i64], options: Options, task: &Task) -> Result
         .filter(|(c, _)| !memory.settled_copies(&units[c[0]].main.hash, c.len()))
         .map(|(c, best)| {
             let shots = c.iter().enumerate().map(|(k, i)| Shot { drop: k != *best, ..shot(*i) }).collect();
-            Set { kind: SetKind::Copies, shots, best: *best }
+            Set { kind: SetKind::Copies, shots, best: *best, proposal: None }
         })
         .collect();
     out.sets.sort_by(|a, b| a.shots[0].file.rel.cmp(&b.shots[0].file.rel));
@@ -224,7 +230,11 @@ pub fn find(lib: &Library, ids: &[i64], options: Options, task: &Task) -> Result
             let mut shots: Vec<Shot> = s.iter().map(|i| shot(*i)).collect();
             let prior: Vec<_> = s.iter().map(|i| memory.prior(&units[*i].main.hash)).collect();
             let best = rank(&mut shots, &quality, &prior);
-            Set { kind: SetKind::Similar, shots, best }
+            let proposal = (options.retouch && !task.cancelled())
+                .then(|| retouch::propose(lib, &shots[best].file))
+                .flatten()
+                .map(|(edit, notes)| Proposal { shot: best, edit, notes });
+            Set { kind: SetKind::Similar, shots, best, proposal }
         })
         .collect();
     ranked.sort_by_key(|s| s.shots[0].file.meta.taken);

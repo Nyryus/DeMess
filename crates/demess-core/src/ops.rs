@@ -4,7 +4,7 @@ use crate::fsx;
 use crate::library::{examine, mtime_ms, Found, Library};
 use crate::meta::{self, Meta};
 use crate::plan::{sidecar_names, Plan};
-use crate::{convert, trash, Task};
+use crate::{convert, retouch, trash, Task};
 use anyhow::{bail, Context, Result};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -633,6 +633,14 @@ pub fn undo(lib: &Library, batch: i64, task: &Task) -> Result<UndoReport> {
                     // Se si erano tenuti entrambi, l'originale è già nell'indice.
                     if by_rel.contains_key(&to) { gone.extend(by_rel.get(&from)) } else { moved.push((from, to)) }
                     back.push(s);
+                }
+                Ok(false) => {}
+                Err(e) => report.skipped.push(e.to_string()),
+            },
+            "retouch" => match retouch::undo_one(&s, &d, hash.as_deref()) {
+                Ok(true) => {
+                    report.restored += 1;
+                    gone.extend(rel(&d).and_then(|r| by_rel.get(&r)));
                 }
                 Ok(false) => {}
                 Err(e) => report.skipped.push(e.to_string()),

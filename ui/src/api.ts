@@ -104,10 +104,28 @@ export interface Shot {
   /** Proposta di partenza: scartarla. */
   drop: boolean;
 }
+/** Rotazione e ritaglio, come `Edit` nel motore: un riquadro inclinato dentro la foto già girata di `turns`. */
+export interface Edit {
+  turns: number;
+  /** Gradi in senso orario. */
+  angle: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+export interface RetouchReport {
+  batch: number | null;
+  saved: { from: number; id: number }[];
+  errors: string[];
+  cancelled: boolean;
+}
 export interface SimilarSet {
   kind: "copies" | "similar";
   shots: Shot[];
   best: number;
+  /** Versione ritoccata di una delle foto. Il file nasce solo se la si salva. */
+  proposal: { shot: number; edit: Edit; notes: string[] } | null;
 }
 export interface Unmess {
   sets: SimilarSet[];
@@ -124,6 +142,8 @@ export interface UnmessOptions {
   undated: boolean;
   /** Tiene conto delle scelte già fatte. Se no, dimentica quelle sulle foto in cui si cerca. */
   remember: boolean;
+  /** Propone anche versioni ritoccate. */
+  retouch: boolean;
 }
 /** La decisione su un gruppo, da ricordare per le ricerche successive. */
 export interface Choice {
@@ -179,6 +199,7 @@ export const api = {
   move: (ids: number[], album: string) => invoke<ApplyReport>("move_to_album", { ids, album }),
   unmess: (ids: number[], options: UnmessOptions) => invoke<Unmess>("unmess", { ids, options }),
   rememberChoices: (choices: Choice[]) => invoke<void>("remember_choices", { choices }),
+  retouch: (requests: { id: number; edit: Edit }[]) => invoke<RetouchReport>("retouch", { requests }),
   trash: (ids: number[]) => invoke<DiscardReport>("discard", { ids }),
   convert: (ids: number[], options: ConvertOptions) => invoke<ConvertReport>("convert", { ids, options }),
   createAlbum: (name: string) => invoke<{ album: string; batch: number }>("create_album", { name }),

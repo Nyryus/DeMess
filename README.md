@@ -7,6 +7,7 @@ App Windows per mettere ordine in una grande cartella di foto.
 - **Sposta** le foto trascinandole su un album della colonna di sinistra, una sola o tutta la selezione. Fermandosi su un album chiuso si apre, Esc lascia tutto com'era.
 - **Crea e cancella cartelle** con il tasto destro nella colonna di sinistra. Si cancella solo una cartella vuota davvero, senza nemmeno file nascosti.
 - **Unmess** trova le copie identiche e le foto simili scattate vicine nel tempo, le affianca con lo zoom sincronizzato e suggerisce quale tenere. Le scelte sui gruppi vengono ricordate per le ricerche successive. Gli scarti vanno nel Cestino di Windows; dove il Cestino non c'è, come sui dischi di rete, il file resta al suo posto.
+- **Ritocca** dentro Unmess: se la foto consigliata è storta o le persone sono piccole, DeMess ne propone una versione raddrizzata o ritagliata, in più rispetto a quelle del gruppo. Si può correggere a mano, o partire da qualsiasi altra foto, con rotazione, zoom e forma del ritaglio. Diventa un file nuovo accanto all'originale solo se la si aggiunge. Tutto avviene sul PC, senza inviare foto a nessuno.
 - **Ordina e apri come vuoi:** le foto si dispongono per data, nome o dimensione. Si aprono in DeMess, nel visualizzatore predefinito di Windows o in un altro programma, a scelta nelle Impostazioni. Microsoft Foto segue lo stesso ordine; per data può differire dove la data di scatto è solo nel nome del file, perché Windows non la legge.
 - **Elimina** (o il tasto Canc) sposta nel Cestino di Windows le foto selezionate, o quella aperta in grande. Come ogni altra operazione si annulla, anche dalla Cronologia.
 - **Converti** passa le foto a JPEG XL e ritorno. Un JPG occupa circa il 20% in meno e torna identico byte per byte; PNG, TIFF e BMP conservano ogni pixel; HEIC e AVIF si leggono con le estensioni di Windows. L'originale va nel Cestino solo dopo aver riletto e controllato il file nuovo.
@@ -36,4 +37,4 @@ cargo run --release -p demess-core --example groups -- <cartella>  # prova Unmes
 | `src-tauri` | Finestra Tauri e comandi che collegano motore e interfaccia |
 | `ui` | Interfaccia in Svelte |
 
-JPEG XL usa [libjxl](https://github.com/libjxl/libjxl) (BSD). I nomi dei luoghi vengono da [GeoNames](https://www.geonames.org) (CC BY 4.0). Le icone sono di [Lucide](https://lucide.dev) (ISC).
+JPEG XL usa [libjxl](https://github.com/libjxl/libjxl) (BSD). I volti si riconoscono con [rustface](https://github.com/atomashpolskiy/rustface) e il modello di [SeetaFace](https://github.com/seetaface/SeetaFaceEngine) (BSD). I nomi dei luoghi vengono da [GeoNames](https://www.geonames.org) (CC BY 4.0). Le icone sono di [Lucide](https://lucide.dev) (ISC).

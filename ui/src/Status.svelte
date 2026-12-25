@@ -18,6 +18,7 @@
     move: "Sposto",
     compare: "Confronto le foto",
     quality: "Cerco la più riuscita",
+    retouch: "Salvo le foto ritoccate",
     trash: "Sposto nel Cestino",
     convert: "Converto e verifico",
     undo: "Annullo",

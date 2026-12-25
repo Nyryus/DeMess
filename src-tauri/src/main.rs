@@ -80,6 +80,7 @@ fn main() {
             commands::unmess,
             commands::remember_choices,
             commands::discard,
+            commands::retouch,
             commands::convert,
             commands::create_album,
             commands::delete_album,

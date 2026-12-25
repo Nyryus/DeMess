@@ -53,7 +53,7 @@ fn open(w: &World) -> Library {
 
 fn find(lib: &Library, minutes: u32) -> Unmess {
     let ids: Vec<i64> = lib.list(None).iter().map(|f| f.id).collect();
-    similar::find(lib, &ids, Options { minutes, level: Level::Normal, undated: false, remember: true }, &task()).unwrap()
+    similar::find(lib, &ids, Options { minutes, level: Level::Normal, undated: false, remember: true, retouch: false }, &task()).unwrap()
 }
 
 fn names(u: &Unmess, kind: SetKind) -> Vec<Vec<&str>> {
@@ -123,7 +123,7 @@ fn raw_follows_its_photo_and_unclear_files_are_left_alone() {
     let lib = open(&w);
     // Anche se il RAW non è stato selezionato.
     let ids = [id(&lib, "IMG_20230514_100000.jpg"), id(&lib, "IMG_20230514_100004.jpg")];
-    let u = similar::find(&lib, &ids, Options { minutes: 10, level: Level::Normal, undated: false, remember: true }, &task()).unwrap();
+    let u = similar::find(&lib, &ids, Options { minutes: 10, level: Level::Normal, undated: false, remember: true, retouch: false }, &task()).unwrap();
     let s = &u.sets[0];
     assert_eq!(s.shots[0].others.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["IMG_20230514_100000.dng"]);
     assert_eq!(s.best, 1);
@@ -145,7 +145,7 @@ fn undated_photos_are_compared_only_on_request() {
     assert_eq!(u.undated, 3);
     assert_eq!(names(&u, SetKind::Similar), [["IMG-20230514-WA0001.jpg", "IMG-20230514-WA0009.jpg"]]);
     let ids: Vec<i64> = lib.list(None).iter().map(|f| f.id).collect();
-    let u = similar::find(&lib, &ids, Options { minutes: 10, level: Level::Normal, undated: true, remember: true }, &task()).unwrap();
+    let u = similar::find(&lib, &ids, Options { minutes: 10, level: Level::Normal, undated: true, remember: true, retouch: false }, &task()).unwrap();
     assert!(names(&u, SetKind::Similar).contains(&vec!["a.jpg", "b.jpg"]));
     assert_eq!(u.sets.len(), 2);
 }
@@ -205,7 +205,7 @@ fn undo_never_overwrites_a_new_file() {
 
 fn strict(lib: &Library, remember: bool) -> Unmess {
     let ids: Vec<i64> = lib.list(None).iter().map(|f| f.id).collect();
-    similar::find(lib, &ids, Options { minutes: 10, level: Level::Strict, undated: false, remember }, &task()).unwrap()
+    similar::find(lib, &ids, Options { minutes: 10, level: Level::Strict, undated: false, remember, retouch: false }, &task()).unwrap()
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn turning_the_camera_is_another_framing() {
     let lib = open(&w);
     let ids: Vec<i64> = lib.list(None).iter().map(|f| f.id).collect();
     let sizes = |level| {
-        let u = similar::find(&lib, &ids, Options { minutes: 10, level, undated: false, remember: true }, &task()).unwrap();
+        let u = similar::find(&lib, &ids, Options { minutes: 10, level, undated: false, remember: true, retouch: false }, &task()).unwrap();
         u.sets.iter().map(|s| s.shots.len()).collect::<Vec<_>>()
     };
     assert_eq!((sizes(Level::Normal), sizes(Level::Wide)), (vec![2], vec![3]));
@@ -277,7 +277,7 @@ fn choices_are_remembered_until_asked_to_forget() {
     let all: Vec<i64> = lib.list(None).iter().map(|f| f.id).collect();
     choose(&all, &[]);
     let stop = AtomicBool::new(true);
-    let forget = Options { minutes: 10, level: Level::Normal, undated: false, remember: false };
+    let forget = Options { minutes: 10, level: Level::Normal, undated: false, remember: false, retouch: false };
     assert!(similar::find(&lib, &all, forget, &Task { report: &|_| {}, cancel: &stop }).unwrap().cancelled);
     assert_eq!(find(&lib, 10).settled, 1, "una ricerca interrotta non cancella nulla");
     assert_eq!(similar::find(&lib, &all, forget, &task()).unwrap().sets.len(), 1);
@@ -298,7 +298,7 @@ fn forgetting_stays_in_the_album_being_searched() {
         choices::remember(&lib, &[Choice { copies: false, kept: ids(album), dropped: vec![] }]).unwrap();
     }
     assert_eq!(find(&lib, 10).settled, 2);
-    let forget = Options { minutes: 10, level: Level::Normal, undated: false, remember: false };
+    let forget = Options { minutes: 10, level: Level::Normal, undated: false, remember: false, retouch: false };
     assert_eq!(similar::find(&lib, &ids("A"), forget, &task()).unwrap().sets.len(), 1);
     let u = find(&lib, 10);
     assert_eq!((u.sets.len(), u.settled), (1, 1));
