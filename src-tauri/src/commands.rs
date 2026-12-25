@@ -1,7 +1,7 @@
 use crate::App;
 use demess_core::convert::{self, ConvertReport};
 use demess_core::library::{AlbumInfo, FileRec, Library, ScanReport};
-use demess_core::ops::{self, ApplyReport, Assignment, DiscardReport, HistoryEntry, Mode, UndoReport};
+use demess_core::ops::{self, ApplyReport, Assignment, CreatedAlbum, DiscardReport, HistoryEntry, Mode, UndoReport};
 use demess_core::plan::{self, Plan, Source};
 use demess_core::similar::{self, Unmess};
 use demess_core::viewer::{self, Viewer};
@@ -193,9 +193,16 @@ pub async fn convert(app: AppHandle, ids: Vec<i64>, options: convert::Options) -
 }
 
 #[tauri::command]
-pub async fn create_album(app: AppHandle, name: String) -> Res<String> {
+pub async fn create_album(app: AppHandle, name: String) -> Res<CreatedAlbum> {
     let lib = library(&app)?;
     long(app, move |_, _| ops::create_album(&lib, &name)).await
+}
+
+/// Cancella una cartella vuota. Restituisce la voce della cronologia, per annullare.
+#[tauri::command]
+pub async fn delete_album(app: AppHandle, album: String) -> Res<i64> {
+    let lib = library(&app)?;
+    long(app, move |_, _| ops::delete_album(&lib, &album)).await
 }
 
 #[tauri::command]

@@ -229,3 +229,61 @@ fn cancelling_leaves_a_consistent_state() {
     ops::undo(&lib, r.batch.unwrap(), &task()).unwrap();
     assert!(!w.root.join("2023-05-14").exists());
 }
+
+#[test]
+fn create_album_and_undo() {
+    let w = world();
+    let lib = open(&w);
+    let before = snapshot(&w.root);
+    for bad in ["Vuoto", "vuoto/", "../fuori", "a:b", ""] {
+        assert!(ops::create_album(&lib, bad).is_err(), "{bad}");
+    }
+    assert_eq!(ops::history(&lib).unwrap().len(), 0);
+    // Le cartelle che esistono già tengono le loro maiuscole.
+    let r = ops::create_album(&lib, "viaggi/Umbria/Assisi").unwrap();
+    assert_eq!(r.album, "Viaggi/Umbria/Assisi");
+    assert!(w.root.join("Viaggi/Umbria/Assisi").is_dir());
+    assert_index_matches_disk(&w, &lib);
+    assert_eq!(ops::undo(&lib, r.batch, &task()).unwrap().skipped, Vec::<String>::new());
+    assert_eq!(before, snapshot(&w.root));
+    assert_index_matches_disk(&w, &lib);
+
+    // Se intanto ci è finito dentro qualcosa la cartella resta, e si dice perché.
+    let r = ops::create_album(&lib, "Nuova").unwrap();
+    fs::write(w.root.join("Nuova/note.txt"), "x").unwrap();
+    assert_eq!(ops::undo(&lib, r.batch, &task()).unwrap().skipped.len(), 1);
+    assert!(w.root.join("Nuova/note.txt").exists());
+    assert_index_matches_disk(&w, &lib);
+}
+
+#[test]
+fn delete_album_only_when_empty_and_undo() {
+    let w = world();
+    fs::create_dir_all(w.root.join("Note")).unwrap();
+    fs::write(w.root.join("Note/.nascosto"), "x").unwrap();
+    fs::create_dir_all(w.root.join("Fuori/Dentro")).unwrap();
+    let lib = open(&w);
+    let before = snapshot(&w.root);
+    // Con foto, con altre cartelle anche vuote, con file che DeMess non mostra, fuori dalla libreria.
+    for full in ["Viaggi/Conero", "Viaggi", "Fuori", "Note", "", "..", "../telefono", "Inesistente"] {
+        assert!(ops::delete_album(&lib, full).is_err(), "{full}");
+    }
+    assert!(ops::delete_album(&lib, "Note").unwrap_err().to_string().contains(".nascosto"));
+    assert_eq!(before, snapshot(&w.root));
+    assert_eq!(ops::history(&lib).unwrap().len(), 0);
+
+    let batch = ops::delete_album(&lib, "Fuori/Dentro").unwrap();
+    assert!(!w.root.join("Fuori/Dentro").exists());
+    assert_index_matches_disk(&w, &lib);
+    // Ora è vuota anche quella che la conteneva. Annullare la prima le rimette entrambe.
+    ops::delete_album(&lib, "Fuori").unwrap();
+    assert_index_matches_disk(&w, &lib);
+    ops::undo(&lib, batch, &task()).unwrap();
+    assert_eq!(before, snapshot(&w.root));
+    assert_index_matches_disk(&w, &lib);
+
+    // Cancellata da un altro programma: sparisce anche dall'elenco.
+    fs::remove_dir(w.root.join("Vuoto")).unwrap();
+    assert!(ops::delete_album(&lib, "Vuoto").is_err());
+    assert_index_matches_disk(&w, &lib);
+}

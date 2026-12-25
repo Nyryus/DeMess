@@ -425,15 +425,82 @@ pub fn discard(lib: &Library, ids: &[i64], task: &Task) -> Result<DiscardReport>
     Ok(report)
 }
 
-pub fn create_album(lib: &Library, album: &str) -> Result<String> {
+/// Scrive nel registro un'operazione su cartelle, poi la esegue. Se non riesce non ne resta traccia.
+fn logged(lib: &Library, label: &str, ops: &[(&str, &str, &str)], act: impl FnOnce() -> Result<()>) -> Result<i64> {
+    let batch = {
+        let mut db = lib.db.lock().unwrap();
+        let tx = db.transaction()?;
+        tx.execute("INSERT INTO batches(at, label) VALUES(?1, ?2)", params![chrono::Utc::now().timestamp(), label])?;
+        let batch = tx.last_insert_rowid();
+        for (kind, src, dst) in ops {
+            tx.execute("INSERT INTO ops(batch, kind, src, dst) VALUES(?1, ?2, ?3, ?4)", params![batch, kind, src, dst])?;
+        }
+        tx.commit()?;
+        batch
+    };
+    let r = act();
+    let db = lib.db.lock().unwrap();
+    if let Err(e) = r {
+        db.execute("DELETE FROM batches WHERE id=?1", [batch])?;
+        db.execute("DELETE FROM ops WHERE batch=?1", [batch])?;
+        return Err(e);
+    }
+    db.execute("UPDATE ops SET done=1 WHERE batch=?1", [batch])?;
+    Ok(batch)
+}
+
+#[derive(Debug, Serialize)]
+pub struct CreatedAlbum {
+    /// Nome effettivo, con le maiuscole delle cartelle che c'erano già.
+    pub album: String,
+    pub batch: i64,
+}
+
+/// Crea una cartella vuota, con quelle che la contengono se mancano.
+pub fn create_album(lib: &Library, album: &str) -> Result<CreatedAlbum> {
     fsx::check_album_name(album)?;
     let album = existing_case(lib, album);
-    if lib.abs(&album).exists() {
+    let dir = lib.abs(&album);
+    if dir.exists() {
         bail!("«{album}» esiste già");
     }
-    fs::create_dir_all(lib.abs(&album))?;
-    lib.add_dir(&album);
-    Ok(album)
+    let mut new_dirs: Vec<&Path> = dir.ancestors().take_while(|a| *a != lib.root && !a.exists()).collect();
+    new_dirs.reverse();
+    let ops = new_dirs.iter().map(|d| Ok(("mkdir", "", text(d)?))).collect::<Result<Vec<_>>>()?;
+    let batch = logged(lib, &format!("Creata la cartella «{album}»"), &ops, || Ok(fs::create_dir_all(&dir)?))?;
+    add_with_parents(lib, &album);
+    Ok(CreatedAlbum { album, batch })
+}
+
+fn add_with_parents(lib: &Library, album: &str) {
+    for (i, _) in album.match_indices('/') {
+        lib.add_dir(&album[..i]);
+    }
+    lib.add_dir(album);
+}
+
+/// Cancella una cartella solo se sul disco è davvero vuota: conta qualunque file, anche nascosto.
+pub fn delete_album(lib: &Library, album: &str) -> Result<i64> {
+    if album.is_empty() || !lib.albums().iter().any(|a| a.path == album) {
+        bail!("«{album}» non è una cartella di questa libreria");
+    }
+    let dir = lib.abs(album);
+    if !dir.exists() && lib.root.is_dir() {
+        lib.drop_dir(album);
+        bail!("«{album}» non c'è più sul disco");
+    }
+    let names: Vec<String> =
+        fs::read_dir(&dir)?.map(|e| Ok(e?.file_name().to_string_lossy().into())).collect::<Result<_>>()?;
+    if let Some(first) = names.first() {
+        let more = if names.len() > 1 { format!(" e altri {}", names.len() - 1) } else { String::new() };
+        bail!("«{album}» non è vuota: contiene «{first}»{more}");
+    }
+    // `remove_dir` rifiuta comunque una cartella in cui nel frattempo è arrivato qualcosa.
+    let batch = logged(lib, &format!("Cancellata la cartella «{album}»"), &[("rmdir", text(&dir)?, "")], || {
+        fs::remove_dir(&dir).context("la cartella è aperta in un altro programma, oppure non è modificabile")
+    })?;
+    lib.drop_dir(album);
+    Ok(batch)
 }
 
 pub fn rename_album(lib: &Library, from: &str, to: &str) -> Result<()> {
@@ -450,25 +517,9 @@ pub fn rename_album(lib: &Library, from: &str, to: &str) -> Result<()> {
     if dst.exists() && from.to_lowercase() != to.to_lowercase() {
         bail!("«{to}» esiste già");
     }
-    let id = {
-        let db = lib.db.lock().unwrap();
-        db.execute(
-            "INSERT INTO batches(at, label) VALUES(?1, ?2)",
-            params![chrono::Utc::now().timestamp(), format!("Album «{from}» rinominato in «{to}»")],
-        )?;
-        let batch = db.last_insert_rowid();
-        db.execute("INSERT INTO ops(batch, kind, src, dst) VALUES(?1, 'rename_dir', ?2, ?3)", params![batch, from, to])?;
-        batch
-    };
-    let r = rename_dir(lib, from, to, &src, &dst);
-    let db = lib.db.lock().unwrap();
-    if r.is_err() {
-        db.execute("DELETE FROM batches WHERE id=?1", [id])?;
-        db.execute("DELETE FROM ops WHERE batch=?1", [id])?;
-    } else {
-        db.execute("UPDATE ops SET done=1 WHERE batch=?1", [id])?;
-    }
-    r
+    let label = format!("Album «{from}» rinominato in «{to}»");
+    logged(lib, &label, &[("rename_dir", from, to)], || rename_dir(lib, from, to, &src, &dst))?;
+    Ok(())
 }
 
 fn rename_dir(lib: &Library, from: &str, to: &str, src: &Path, dst: &Path) -> Result<()> {
@@ -525,6 +576,8 @@ pub fn undo(lib: &Library, batch: i64, task: &Task) -> Result<UndoReport> {
     let converting = ops.iter().any(|o| o.0 == "convert");
     let rebuildable: HashSet<String> =
         ops.iter().filter(|o| convert::can_rebuild(&o.0, Path::new(&o.2), o.3.as_deref())).map(|o| o.1.clone()).collect();
+    // Creare una cartella è tutta l'operazione: se non si può togliere va detto.
+    let only_dirs = ops.iter().all(|o| o.0 == "mkdir");
     let mut report = UndoReport::default();
     let rel = |p: &Path| -> Option<String> {
         Some(p.strip_prefix(&lib.root).ok()?.iter().map(|c| c.to_string_lossy()).collect::<Vec<_>>().join("/"))
@@ -608,12 +661,23 @@ pub fn undo(lib: &Library, batch: i64, task: &Task) -> Result<UndoReport> {
             }
             "mkdir" => {
                 // Fallisce, giustamente, se la cartella contiene ancora qualcosa.
-                if fs::remove_dir(&d).is_ok() {
+                if fs::remove_dir(&d).is_ok() || !d.exists() {
                     if let Some(r) = rel(&d) {
                         lib.drop_dir(&r);
                     }
+                } else if only_dirs {
+                    report.skipped.push(format!("{}: la cartella non è vuota, quindi resta", d.display()));
                 }
             }
+            "rmdir" => match fs::create_dir_all(&s) {
+                Ok(()) => {
+                    report.restored += 1;
+                    if let Some(r) = rel(&s) {
+                        add_with_parents(lib, &r);
+                    }
+                }
+                Err(e) => report.skipped.push(format!("{}: {e}", s.display())),
+            },
             "rename_dir" => {
                 let (a, b) = (lib.abs(&src), lib.abs(&dst));
                 if a.exists() && src.to_lowercase() != dst.to_lowercase() {
