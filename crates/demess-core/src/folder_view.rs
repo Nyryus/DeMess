@@ -86,10 +86,10 @@ fn invoke(job: &Job) -> Result<()> {
     unsafe { ShellExecuteExW(&mut info) }
 }
 
-struct Pidl(*mut ITEMIDLIST);
+pub(crate) struct Pidl(pub(crate) *mut ITEMIDLIST);
 
 impl Pidl {
-    fn of(path: &Path) -> Result<Self> {
+    pub(crate) fn of(path: &Path) -> Result<Self> {
         let mut p = std::ptr::null_mut();
         // SAFETY: `p` riceve un elenco che `Drop` libera.
         unsafe { SHParseDisplayName(&HSTRING::from(path), None, &mut p, 0, None)? };

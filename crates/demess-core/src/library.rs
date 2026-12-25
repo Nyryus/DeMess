@@ -60,6 +60,12 @@ pub struct Library {
     thumbs: PathBuf,
 }
 
+/// Aggiunge una cartella insieme a quelle che la contengono.
+fn insert_dir(dirs: &mut BTreeSet<String>, album: &str) {
+    dirs.extend(album.match_indices('/').map(|(i, _)| album[..i].to_string()));
+    dirs.insert(album.into());
+}
+
 pub fn split_rel(rel: &str) -> (&str, &str) {
     rel.rsplit_once('/').unwrap_or(("", rel))
 }
@@ -310,7 +316,7 @@ impl Library {
         let mut dirs = self.dirs.write().unwrap();
         for r in out {
             if !r.album.is_empty() {
-                dirs.insert(r.album.clone());
+                insert_dir(&mut dirs, &r.album);
             }
             files.insert(r.id, r);
         }
@@ -349,7 +355,7 @@ impl Library {
                 let (album, name) = split_rel(to);
                 (f.album, f.name, f.rel) = (album.into(), name.into(), to.clone());
                 if !album.is_empty() {
-                    dirs.insert(album.into());
+                    insert_dir(&mut dirs, album);
                 }
             }
         }
@@ -357,7 +363,7 @@ impl Library {
     }
 
     pub(crate) fn add_dir(&self, album: &str) {
-        self.dirs.write().unwrap().insert(album.into());
+        insert_dir(&mut self.dirs.write().unwrap(), album);
     }
     pub(crate) fn drop_dir(&self, album: &str) {
         self.dirs.write().unwrap().remove(album);

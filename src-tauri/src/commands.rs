@@ -5,11 +5,12 @@ use demess_core::library::{AlbumInfo, FileRec, Library, ScanReport};
 use demess_core::ops::{self, ApplyReport, Assignment, CreatedAlbum, DiscardReport, HistoryEntry, Mode, UndoReport};
 use demess_core::plan::{self, Plan, Source};
 use demess_core::retouch::{self, RetouchReport};
+use demess_core::reveal;
 use demess_core::similar::{self, Unmess};
 use demess_core::viewer::{self, Viewer};
 use demess_core::{Progress, Task};
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager};
@@ -297,7 +298,7 @@ pub async fn open_external(app: AppHandle, origin: Origin, id: i64, sort: viewer
 /// Mostra una foto in Esplora file.
 #[tauri::command]
 pub async fn reveal_photo(app: AppHandle, origin: Origin, id: i64) -> Res<()> {
-    show(&file_of(&app, origin, id)?).map_err(|e| e.to_string())
+    show(file_of(&app, origin, id)?).await
 }
 
 /// Mostra un album in Esplora file.
@@ -308,24 +309,9 @@ pub async fn reveal(app: AppHandle, rel: String) -> Res<()> {
     if rel.split('/').any(|p| p == "..") {
         return Err("percorso non valido".into());
     }
-    show(&lib.abs(&rel)).map_err(|e| e.to_string())
+    show(lib.abs(&rel)).await
 }
 
-#[cfg(windows)]
-fn show(p: &Path) -> std::io::Result<()> {
-    use std::os::windows::process::CommandExt;
-    let mut c = std::process::Command::new("explorer.exe");
-    if p.is_dir() {
-        c.arg(p);
-    } else {
-        // Esplora file vuole le virgolette solo attorno al percorso.
-        c.raw_arg(format!("/select,\"{}\"", p.display()));
-    }
-    c.spawn().map(|_| ())
-}
-
-#[cfg(not(windows))]
-fn show(p: &Path) -> std::io::Result<()> {
-    let dir = if p.is_dir() { p } else { p.parent().unwrap_or(p) };
-    std::process::Command::new("xdg-open").arg(dir).spawn().map(|_| ())
+async fn show(path: PathBuf) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || reveal::show(&path)).await.map_err(|e| e.to_string())?
 }
