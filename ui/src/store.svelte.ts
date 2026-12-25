@@ -160,6 +160,29 @@ class Store {
     }
   }
 
+  /** Crea una cartella vuota e ne restituisce il percorso. L'album aperto e le foto scelte restano com'erano. */
+  async createAlbum(name: string) {
+    const r = await this.run("Creo la cartella", async () => {
+      const r = await api.createAlbum(name);
+      await this.refresh();
+      return r;
+    });
+    if (r) this.notify(`Creata la cartella «${r.album}»`, { undo: r.batch });
+    return r?.album;
+  }
+
+  /** Cancella una cartella, se è vuota. */
+  async deleteAlbum(album: string) {
+    const batch = await this.run("Cancello la cartella", async () => {
+      try {
+        return await api.deleteAlbum(album);
+      } finally {
+        await this.refresh();
+      }
+    });
+    if (batch !== undefined) this.notify(`Cancellata la cartella «${album}»`, { undo: batch });
+  }
+
   /** Sposta le foto in un album. */
   async move(ids: number[], album: string) {
     const r = await this.run("Sposto", async () => {
