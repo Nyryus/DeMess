@@ -284,6 +284,26 @@ impl Likeness {
         // Se una delle due è un ritaglio dell'altra, basta che il ritaglio si ritrovi intero.
         agreement(&a.small, &b.small, self.shift).max(agreement(&b.small, &a.small, self.shift.inverse()))
     }
+
+    /// Parte dell'inquadratura, da 0 a 1, che le due foto hanno in comune, qualunque cosa ci sia dentro.
+    pub fn framing(&self, a: &Features, b: &Features) -> f32 {
+        if !(0.67..=1.5).contains(&self.shift.zoom()) {
+            return 0.0;
+        }
+        shared(&a.small, &b.small, self.shift).max(shared(&b.small, &a.small, self.shift.inverse()))
+    }
+}
+
+/// Quanta parte di `a` cade dentro `b`.
+fn shared(a: &GrayImage, b: &GrayImage, shift: Shift) -> f32 {
+    let k = SHRINK as f32;
+    let (w, h) = (b.width() as f32 * k, b.height() as f32 * k);
+    let inside = |x: u32, y: u32| {
+        let (x, y) = shift.apply(x as f32 * k, y as f32 * k);
+        (0.0..w).contains(&x) && (0.0..h).contains(&y)
+    };
+    let n = (0..a.height()).flat_map(|y| (0..a.width()).map(move |x| (x, y))).filter(|(x, y)| inside(*x, *y)).count();
+    n as f32 / (a.width() * a.height()) as f32
 }
 
 fn agreement(a: &GrayImage, b: &GrayImage, shift: Shift) -> f32 {

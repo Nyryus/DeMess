@@ -223,6 +223,26 @@ fn strict_wants_the_same_subject_and_not_just_the_same_background() {
 }
 
 #[test]
+fn turning_the_camera_is_another_framing() {
+    let w = world();
+    // Una panoramica larga tre scene, inquadrata in tre punti.
+    let mut wide = image::RgbImage::new(2400, 600);
+    for i in 0..3 {
+        imageops::replace(&mut wide, &common::scene(i + 1, 0), i as i64 * 800, 0);
+    }
+    for (i, x) in [0, 100, 460].into_iter().enumerate() {
+        common::save(&imageops::crop_imm(&wide, x, 0, 800, 600).to_image(), &w.root.join(format!("A/IMG_20230514_10000{i}.jpg")));
+    }
+    let lib = open(&w);
+    let ids: Vec<i64> = lib.list(None).iter().map(|f| f.id).collect();
+    let sizes = |level| {
+        let u = similar::find(&lib, &ids, Options { minutes: 10, level, undated: false, remember: true }, &task()).unwrap();
+        u.sets.iter().map(|s| s.shots.len()).collect::<Vec<_>>()
+    };
+    assert_eq!((sizes(Level::Normal), sizes(Level::Wide)), (vec![2], vec![3]));
+}
+
+#[test]
 fn choices_are_remembered_until_asked_to_forget() {
     let w = world();
     for (i, shift) in [0, 6, 12].into_iter().enumerate() {
@@ -263,6 +283,26 @@ fn choices_are_remembered_until_asked_to_forget() {
     assert_eq!(similar::find(&lib, &all, forget, &task()).unwrap().sets.len(), 1);
     let u = find(&lib, 10);
     assert_eq!((drops(&u).iter().filter(|d| !**d).count(), u.settled), (1, 0));
+}
+
+#[test]
+fn forgetting_stays_in_the_album_being_searched() {
+    let w = world();
+    for (album, seed) in [("A", 1), ("B", 2)] {
+        shot(&w, &format!("{album}/IMG_20230514_10000{seed}.jpg"), seed, 0, 0.0);
+        shot(&w, &format!("{album}/IMG_20230514_10001{seed}.jpg"), seed, 6, 0.0);
+    }
+    let lib = open(&w);
+    let ids = |album: &str| lib.list(Some(album)).iter().map(|f| f.id).collect::<Vec<_>>();
+    for album in ["A", "B"] {
+        choices::remember(&lib, &[Choice { copies: false, kept: ids(album), dropped: vec![] }]).unwrap();
+    }
+    assert_eq!(find(&lib, 10).settled, 2);
+    let forget = Options { minutes: 10, level: Level::Normal, undated: false, remember: false };
+    assert_eq!(similar::find(&lib, &ids("A"), forget, &task()).unwrap().sets.len(), 1);
+    let u = find(&lib, 10);
+    assert_eq!((u.sets.len(), u.settled), (1, 1));
+    assert_eq!(u.sets[0].shots[0].file.album, "A");
 }
 
 #[test]

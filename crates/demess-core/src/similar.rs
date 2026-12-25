@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub enum Level {
     /// Solo scatti quasi identici.
     Strict,
+    /// La stessa inquadratura, anche se qualcuno si è mosso.
     Normal,
     /// Anche la stessa scena da un'altra angolazione.
     Wide,
@@ -38,9 +39,15 @@ impl Level {
 
     fn alike(self, a: &Features, b: &Features, needed: u32) -> bool {
         let l = features::compare(a, b);
-        // Lo stesso sfondo con le persone messe in un altro modo ha molti punti in comune, ma si
-        // sovrappone per il 60% o meno; gli scatti di una raffica per più del 90%.
-        l.points >= needed && (self != Level::Strict || l.overlap(a, b) >= 0.85)
+        l.points >= needed
+            && match self {
+                // Lo stesso sfondo con le persone messe in un altro modo ha molti punti in comune, ma si
+                // sovrappone per il 60% o meno; gli scatti di una raffica per più del 90%.
+                Level::Strict => l.overlap(a, b) >= 0.85,
+                // Girandosi di mezza inquadratura si fotografa un'altra cosa, anche se un edificio resta.
+                Level::Normal => l.framing(a, b) >= 0.7,
+                Level::Wide => true,
+            }
     }
 
     /// Con quante foto del gruppo, su dieci, bisogna andare d'accordo per entrarci.
@@ -57,7 +64,7 @@ pub struct Options {
     /// Confronta anche le foto senza data affidabile, con le altre dello stesso album.
     #[serde(default)]
     pub undated: bool,
-    /// Tiene conto delle scelte già fatte. Se no, le dimentica tutte.
+    /// Tiene conto delle scelte già fatte. Se no, dimentica quelle sulle foto in cui si cerca.
     pub remember: bool,
 }
 
@@ -228,7 +235,7 @@ pub fn find(lib: &Library, ids: &[i64], options: Options, task: &Task) -> Result
     out.settled = found - out.sets.len();
     // Solo a ricerca finita: chi la interrompe non perde nulla.
     if !options.remember {
-        choices::forget(lib)?;
+        choices::forget(lib, ids)?;
     }
     Ok(out)
 }
