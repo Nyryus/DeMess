@@ -468,15 +468,8 @@ pub fn create_album(lib: &Library, album: &str) -> Result<CreatedAlbum> {
     new_dirs.reverse();
     let ops = new_dirs.iter().map(|d| Ok(("mkdir", "", text(d)?))).collect::<Result<Vec<_>>>()?;
     let batch = logged(lib, &format!("Creata la cartella «{album}»"), &ops, || Ok(fs::create_dir_all(&dir)?))?;
-    add_with_parents(lib, &album);
+    lib.add_dir(&album);
     Ok(CreatedAlbum { album, batch })
-}
-
-fn add_with_parents(lib: &Library, album: &str) {
-    for (i, _) in album.match_indices('/') {
-        lib.add_dir(&album[..i]);
-    }
-    lib.add_dir(album);
 }
 
 /// Cancella una cartella solo se sul disco è davvero vuota: conta qualunque file, anche nascosto.
@@ -673,7 +666,7 @@ pub fn undo(lib: &Library, batch: i64, task: &Task) -> Result<UndoReport> {
                 Ok(()) => {
                     report.restored += 1;
                     if let Some(r) = rel(&s) {
-                        add_with_parents(lib, &r);
+                        lib.add_dir(&r);
                     }
                 }
                 Err(e) => report.skipped.push(format!("{}: {e}", s.display())),

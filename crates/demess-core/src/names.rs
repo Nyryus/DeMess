@@ -90,6 +90,8 @@ static GENERIC: LazyLock<Regex> = LazyLock::new(|| {
         | nuova\ cartella.* | new\ folder.* | senza\ titolo.* | untitled.*
         | back[-_\ ]?up.* | telefono.* | cellulare.* | phone.* | iphone.* | ipad.* | samsung.* | galaxy.* | huawei.*
         | xiaomi.* | pixel.* | android.* | sd(?:\ ?card)?.* | usb.* | takeout.* | google\ (?:foto|photos?).* | icloud.* | onedrive.* | dropbox.*
+        | lenovo.* | redmi.* | poco\ [a-z]?\d.* | oneplus.* | oppo.* | realme.* | motorola.* | moto\ [a-z]\d*(?:\ .*)? | nokia.* | honor.*
+        | web | internet | screen[-_\ ]?record(?:er|ings?)? | registrazion[ei]\ (?:dello\ )?schermo
         | whatsapp.* | telegram.* | instagram | facebook | messenger | signal | screenshots? | schermate | sent | private
         | da\ (?:ordinare|sistemare|dividere).* | to\ sort.* | media | gallery | galleria | album | upload.* | [a-z]:? | users | home
         )$",
@@ -101,6 +103,13 @@ static GENERIC: LazyLock<Regex> = LazyLock::new(|| {
 pub fn meaningful_folder(name: &str) -> bool {
     let n = name.trim();
     n.chars().filter(|c| c.is_alphabetic()).count() >= 3 && !GENERIC.is_match(n)
+}
+
+/// La cartella si chiama come il telefono o la fotocamera `camera` ("POCO F2 Pro").
+pub fn is_device(folder: &str, camera: &str) -> bool {
+    let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let f = plain(folder);
+    f.chars().count() >= 3 && plain(camera).contains(&f)
 }
 
 static LEADING_DATE: LazyLock<Regex> =
@@ -173,12 +182,14 @@ mod tests {
 
     #[test]
     fn folders() {
-        for n in ["Matrimonio Anna", "2023-05 Camogli", "Sardegna 2019", "Festa di laurea", "Pixar museo"] {
+        for n in ["Matrimonio Anna", "2023-05 Camogli", "Sardegna 2019", "Festa di laurea", "Pixar museo", "Poco prima di Natale", "Motoraduno", "Moto Guzzi"] {
             assert!(meaningful_folder(n), "{n}");
         }
-        for n in ["DCIM", "100APPLE", "Camera", "2023", "2023-05", "Backup telefono", "Nuova cartella (2)", "Foto varie", "WhatsApp Images", "Photos from 2019", "100_0423"] {
+        for n in ["DCIM", "100APPLE", "Camera", "2023", "2023-05", "Backup telefono", "Nuova cartella (2)", "Foto varie", "WhatsApp Images", "Photos from 2019", "100_0423", "Lenovo P2a42", "POCO F2 Pro", "Moto G5 Plus", "ScreenRecorder", "Web"] {
             assert!(!meaningful_folder(n), "{n}");
         }
+        assert!(is_device("Poco F2-Pro", "Xiaomi POCO F2 Pro") && is_device("Canon", "Canon EOS 80D"));
+        assert!(!is_device("Matrimonio Anna", "Xiaomi POCO F2 Pro") && !is_device("F2", "Xiaomi POCO F2 Pro"));
         assert_eq!(bare_title("2023-05 Camogli"), "camogli");
         assert_eq!(bare_title("2023-05-14 Camogli"), "camogli");
         assert_eq!(bare_title("Camogli"), "camogli");

@@ -53,6 +53,8 @@ pub struct PlanItem {
     pub existing: Option<FileRec>,
     /// Nome della cartella di origine, se dice qualcosa sul contenuto.
     pub folder: Option<String>,
+    /// Album che riproduce la cartella di origine così com'è, per i file che arrivano da una cartella aggiunta.
+    pub layout: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -91,7 +93,10 @@ pub struct Group {
 #[derive(Debug, Default, Serialize)]
 pub struct Plan {
     pub items: Vec<PlanItem>,
+    /// Le foto divise per data e luogo, qualunque fosse la loro cartella.
     pub groups: Vec<Group>,
+    /// Le stesse foto nelle cartelle da cui arrivano. Vuoto se non è stata aggiunta nessuna cartella.
+    pub kept: Vec<Group>,
     pub errors: Vec<String>,
     /// Le foto stanno sullo stesso disco della libreria, quindi si possono anche spostare.
     pub can_move: bool,
@@ -117,7 +122,12 @@ pub fn analyze(lib: &Library, source: Source, task: &Task) -> Result<Plan> {
         return Ok(Plan { cancelled: true, ..Default::default() });
     }
     task.progress("group", 0, 0);
-    plan.groups = group(&plan.items, &lib.list(None), &lib.albums().iter().map(|a| a.path.clone()).collect::<Vec<_>>());
+    forget_devices(&mut plan.items);
+    let (files, albums) = (lib.list(None), lib.albums().into_iter().map(|a| a.path).collect::<Vec<_>>());
+    plan.groups = group(&plan.items, &files, &albums, false);
+    if plan.items.iter().any(|i| i.layout.is_some()) {
+        plan.kept = group(&plan.items, &files, &albums, true);
+    }
     Ok(plan)
 }
 
@@ -131,6 +141,7 @@ fn from_library(lib: &Library, f: FileRec) -> PlanItem {
         duplicate_of: None,
         existing: None,
         folder: f.album.rsplit('/').find(|p| names::meaningful_folder(p)).map(Into::into),
+        layout: None,
         album: Some(f.album),
         name: f.name,
     }
@@ -140,7 +151,9 @@ fn collect(lib: &Library, paths: Vec<PathBuf>, plan: &mut Plan, task: &Task) -> 
     // Quello che è già dentro la libreria si riordina, non si aggiunge.
     let known: HashMap<PathBuf, FileRec> = lib.list(None).into_iter().map(|f| (lib.abs(&f.rel), f)).collect();
     let mut seen = HashSet::new();
-    let mut files: Vec<(Found, PathBuf)> = vec![];
+    // Con più cartelle insieme serve anche il loro nome, per non mescolarne il contenuto.
+    let single = paths.len() == 1;
+    let mut files: Vec<(Found, PathBuf, bool)> = vec![];
     let mut sidecars: HashMap<PathBuf, Vec<String>> = HashMap::new();
     for p in paths {
         let p = std::path::absolute(&p)?;
@@ -148,25 +161,25 @@ fn collect(lib: &Library, paths: Vec<PathBuf>, plan: &mut Plan, task: &Task) -> 
             let w = library::walk(&p, task);
             plan.errors.extend(w.errors.into_iter().map(|e| e.1));
             sidecars.extend(w.sidecars);
-            files.extend(w.files.into_iter().map(|f| (f, p.clone())));
+            files.extend(w.files.into_iter().map(|f| (f, p.clone(), true)));
         } else if meta::kind_of(&p).is_some() {
             let dir = p.parent().unwrap_or(&p).to_path_buf();
             if !sidecars.contains_key(&dir) {
                 sidecars.insert(dir.clone(), sidecar_names(&dir));
             }
             match std::fs::metadata(&p) {
-                Ok(md) => files.push((Found { path: p, md }, dir)),
+                Ok(md) => files.push((Found { path: p, md }, dir, false)),
                 Err(e) => plan.errors.push(format!("{}: {e}", p.display())),
             }
         }
     }
-    files.retain(|(f, _)| seen.insert(f.path.clone()));
+    files.retain(|(f, ..)| seen.insert(f.path.clone()));
 
     let (total, done) = (files.len() as u64, AtomicU64::new(0));
     let results: Vec<_> = files
         .par_iter()
         .filter(|_| !task.cancelled())
-        .map(|(f, base)| {
+        .map(|(f, base, added)| {
             let item = match known.get(&f.path) {
                 Some(rec) => Ok(from_library(lib, rec.clone())),
                 None => library::examine(f, &sidecars)
@@ -179,8 +192,9 @@ fn collect(lib: &Library, paths: Vec<PathBuf>, plan: &mut Plan, task: &Task) -> 
                         hash,
                         meta,
                         duplicate_of: None,
-        existing: None,
+                        existing: None,
                         folder: source_folder(&f.path, base),
+                        layout: if *added { layout(&f.path, base, single) } else { None },
                     })
                     .map_err(|e| format!("{}: {e}", f.path.display())),
             };
@@ -218,6 +232,34 @@ fn source_folder(file: &Path, base: &Path) -> Option<String> {
         .filter_map(|a| a.file_name()?.to_str())
         .find(|n| names::meaningful_folder(n))
         .map(Into::into)
+}
+
+/// L'album che riproduce la cartella di `file`: il percorso dentro `base`, o `base` stessa per i file sciolti.
+fn layout(file: &Path, base: &Path, single: bool) -> Option<String> {
+    let inner = file.parent()?.strip_prefix(base).ok()?;
+    let base = base.file_name().filter(|_| !single || inner.as_os_str().is_empty());
+    let parts: Vec<String> =
+        base.into_iter().chain(inner.iter()).map(|p| fsx::sanitize(&p.to_string_lossy())).filter(|p| !p.is_empty()).collect();
+    let album = parts.join("/");
+    fsx::check_album_name(&album).is_ok().then_some(album)
+}
+
+/// Dimentica le cartelle che si chiamano come il telefono o la fotocamera che ha scattato le foto:
+/// "POCO F2 Pro" dice da dove arrivano, non che cosa mostrano.
+fn forget_devices(items: &mut [PlanItem]) {
+    let mut cameras: HashMap<&str, (usize, usize)> = HashMap::new();
+    for i in items.iter() {
+        if let (Some(f), Some(c)) = (&i.folder, &i.meta.camera) {
+            let n = cameras.entry(f).or_default();
+            n.0 += usize::from(names::is_device(f, c));
+            n.1 += 1;
+        }
+    }
+    let devices: HashSet<String> =
+        cameras.into_iter().filter(|(_, (same, all))| same * 2 >= *all).map(|(f, _)| f.to_string()).collect();
+    for i in items.iter_mut() {
+        i.folder.take_if(|f| devices.contains(f));
+    }
 }
 
 /// Stessa immagine in un file diverso.
@@ -321,7 +363,8 @@ fn find_home<'a>(metas: impl Iterator<Item = &'a Meta>) -> Option<(f64, f64)> {
     (d.len() >= 10 && d.len() * 4 >= days.len()).then(|| center(points.into_iter()))?
 }
 
-fn group(items: &[PlanItem], library: &[FileRec], albums: &[String]) -> Vec<Group> {
+/// `keep`: le foto arrivate con una cartella restano nella disposizione che avevano.
+fn group(items: &[PlanItem], library: &[FileRec], albums: &[String], keep: bool) -> Vec<Group> {
     // Le foto che si stanno riordinando non devono suggerire l'album da cui vengono.
     let moving: HashSet<i64> = items.iter().filter_map(|i| i.lib_id).collect();
     let mut by_album: BTreeMap<&str, Vec<&FileRec>> = BTreeMap::new();
@@ -338,6 +381,13 @@ fn group(items: &[PlanItem], library: &[FileRec], albums: &[String]) -> Vec<Grou
             && with_photos.iter().filter(|a| is_year(a)).count() * 2 >= with_photos.len(),
         albums: by_album
             .into_iter()
+            // Un album con tutte le foto di un telefono ne ha di ogni giorno: non è l'evento di nessuna.
+            .filter(|(path, files)| {
+                let leaf = library::split_rel(path).1;
+                let cameras = || files.iter().filter_map(|f| f.meta.camera.as_deref());
+                let same = cameras().filter(|c| names::is_device(leaf, c)).count();
+                same == 0 || same * 2 < cameras().count()
+            })
             .map(|(path, files)| {
                 let mut times: Vec<i64> = files.iter().filter_map(|f| f.meta.trusted_time()).collect();
                 times.sort_unstable();
@@ -352,13 +402,17 @@ fn group(items: &[PlanItem], library: &[FileRec], albums: &[String]) -> Vec<Grou
         existing: albums.iter().map(|a| (a.to_lowercase(), a.as_str())).collect(),
     };
 
+    let mut kept: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     let mut folders: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     let (mut shots, mut whatsapp, mut timed) = (vec![], vec![], vec![]);
     let mut months: BTreeMap<(i32, u32), Vec<usize>> = BTreeMap::new();
     let mut vague: BTreeMap<(i32, u32), Vec<usize>> = BTreeMap::new();
     let mut undated = vec![];
     for (i, it) in items.iter().enumerate() {
-        if let Some(f) = &it.folder {
+        if let Some(l) = it.layout.as_deref().filter(|_| keep) {
+            kept.entry(l).or_default().push(i);
+        } else if let Some(f) = it.folder.as_deref().filter(|_| it.lib_id.is_some()) {
+            // Chi è già in un album con un nome proprio ci resta.
             folders.entry(f).or_default().push(i);
         } else if it.meta.origin == Origin::Screenshot {
             shots.push(i);
@@ -375,6 +429,9 @@ fn group(items: &[PlanItem], library: &[FileRec], albums: &[String]) -> Vec<Grou
     }
 
     let mut groups: Vec<Group> = vec![];
+    for (album, idx) in kept {
+        groups.push(ctx.fixed(GroupKind::Folder, idx, album, None, "È la cartella da cui arrivano"));
+    }
     for (name, idx) in folders {
         groups.push(ctx.folder_group(name, idx));
     }
@@ -472,6 +529,13 @@ fn merge_trips(segs: Vec<Segment>, assume_trip: bool) -> Vec<Segment> {
     out
 }
 
+/// Il testo che compare in almeno sei foto su dieci.
+fn most_common<'a>(all: impl Iterator<Item = &'a String>, photos: usize) -> Option<&'a String> {
+    let mut n: BTreeMap<&String, usize> = BTreeMap::new();
+    all.for_each(|k| *n.entry(k).or_default() += 1);
+    n.into_iter().max_by_key(|x| x.1).filter(|(_, c)| c * 10 >= photos * 6).map(|(k, _)| k)
+}
+
 impl Context<'_> {
     fn candidate(&self, album: String, score: f32, reasons: Vec<String>) -> Candidate {
         match self.existing.get(&album.to_lowercase()) {
@@ -562,6 +626,11 @@ impl Context<'_> {
         if let Some(k) = self.common_keyword(&seg.items) {
             fresh.push((format!("{y}-{m:02} {}", fsx::sanitize(&k)), format!("Molte hanno la parola chiave «{k}»")));
         }
+        if let Some(f) = self.common_folder(&seg.items) {
+            let f = fsx::sanitize(f);
+            let name = if names::has_leading_year(&f) { f.clone() } else { format!("{y}-{m:02} {f}") };
+            fresh.push((name, format!("Molte vengono dalla cartella «{f}»")));
+        }
         for (i, (name, why)) in fresh.into_iter().enumerate() {
             let c = self.candidate(self.in_year(y, name), 0.4 - i as f32 * 0.05, vec![why]);
             if !candidates.iter().any(|x| x.album == c.album) {
@@ -581,10 +650,11 @@ impl Context<'_> {
     }
 
     fn common_keyword(&self, idx: &[usize]) -> Option<String> {
-        let mut n: BTreeMap<&String, usize> = BTreeMap::new();
-        idx.iter().flat_map(|i| &self.items[*i].meta.keywords).for_each(|k| *n.entry(k).or_default() += 1);
-        let (k, c) = n.into_iter().max_by_key(|x| x.1)?;
-        (c * 10 >= idx.len() * 6).then(|| k.clone())
+        most_common(idx.iter().flat_map(|i| &self.items[*i].meta.keywords), idx.len()).cloned()
+    }
+
+    fn common_folder(&self, idx: &[usize]) -> Option<&String> {
+        most_common(idx.iter().filter_map(|i| self.items[*i].folder.as_ref()), idx.len())
     }
 
     /// Una cartella con un nome proprio è già un album: si tiene insieme così com'è.
@@ -655,7 +725,7 @@ mod tests {
     }
     fn item(m: Meta) -> PlanItem {
         PlanItem { path: "x".into(), name: "x".into(), lib_id: None, album: None, size: 0, hash: String::new(), meta: m, duplicate_of: None,
-        existing: None, folder: None }
+        existing: None, folder: None, layout: None }
     }
     fn many(n: i64, start: i64, gps: Option<(f64, f64)>) -> Vec<PlanItem> {
         (0..n).map(|i| item(meta(Some(start + i * 60), gps))).collect()
@@ -665,7 +735,7 @@ mod tests {
     }
     fn run(items: &[PlanItem], lib: &[FileRec]) -> Vec<Group> {
         let albums: Vec<String> = lib.iter().map(|f| f.album.clone()).collect::<HashSet<_>>().into_iter().collect();
-        let g = group(items, lib, &albums);
+        let g = group(items, lib, &albums, false);
         let mut all: Vec<usize> = g.iter().flat_map(|g| g.items.clone()).collect();
         all.sort_unstable();
         assert_eq!(all, (0..items.len()).collect::<Vec<_>>(), "ogni foto sta in un solo gruppo");
@@ -716,14 +786,70 @@ mod tests {
     }
 
     #[test]
-    fn named_folders_stay_together() {
+    fn library_albums_with_a_name_stay_together() {
         let mut items = many(3, t(6, 3, 10), None);
         items.extend(many(3, t(6, 20, 10), None));
+        for (k, i) in items.iter_mut().enumerate() {
+            i.folder = Some("Matrimonio Anna".into());
+            i.lib_id = Some(k as i64);
+            i.album = Some("Matrimonio Anna".into());
+        }
+        let g = run(&items, &[]);
+        assert_eq!((g.len(), g[0].candidates[0].album.as_str()), (1, "Matrimonio Anna"));
+        assert_eq!(g[0].candidates[1].album, "2023-06 Matrimonio Anna");
+    }
+
+    #[test]
+    fn added_folders_are_divided_and_their_name_is_an_alternative() {
+        let mut items = many(20, t(6, 3, 10), None);
+        items.extend(many(20, t(8, 20, 10), Some(CAMOGLI)));
         items.iter_mut().for_each(|i| i.folder = Some("Matrimonio Anna".into()));
         let g = run(&items, &[]);
-        assert_eq!((g.len(), g[0].candidates[0].album.as_str()), (1, "2023-06 Matrimonio Anna"));
-        let lib = [rec(1, "2023-06 Matrimonio Anna", meta(Some(t(6, 3, 9)), None))];
-        assert!(!run(&items, &lib)[0].candidates[0].is_new);
+        let names: Vec<Vec<_>> = g.iter().map(|g| g.candidates.iter().map(|c| c.album.as_str()).collect()).collect();
+        assert_eq!(names[0], ["2023-06-03", "2023-06 Matrimonio Anna"]);
+        assert_eq!(names[1], ["2023-08 Camogli", "2023-08-20 Camogli", "2023-08 Matrimonio Anna"]);
+    }
+
+    #[test]
+    fn phone_folders_are_forgotten() {
+        let mut items = many(20, t(6, 3, 10), None);
+        for (k, i) in items.iter_mut().enumerate() {
+            i.folder = Some(if k < 10 { "Lenovo P2a42" } else { "Matrimonio Anna" }.into());
+            i.meta.camera = Some("LENOVO Lenovo P2a42".into());
+        }
+        // Un video dello stesso telefono, senza il nome del modello.
+        items[0].meta.camera = None;
+        forget_devices(&mut items);
+        assert!(items[..10].iter().all(|i| i.folder.is_none()));
+        assert!(items[10..].iter().all(|i| i.folder.is_some()));
+    }
+
+    #[test]
+    fn an_album_named_after_a_phone_does_not_attract_photos() {
+        let camera = |m| Meta { camera: Some("Xiaomi POCO F2 Pro".into()), ..m };
+        let lib: Vec<_> = (0..5).map(|i| rec(i, "POCO F2 Pro", camera(meta(Some(t(5, 14, 9 + i as u32)), Some(CAMOGLI))))).collect();
+        let g = run(&many(20, t(5, 14, 11), Some(CAMOGLI)), &lib);
+        assert_eq!(g[0].candidates[0].album, "2023-05 Camogli");
+    }
+
+    #[test]
+    fn layout_follows_the_added_folder() {
+        let l = |f: &str, single| layout(Path::new(f), Path::new("/x/Telefoni"), single);
+        assert_eq!(l("/x/Telefoni/a.jpg", true).as_deref(), Some("Telefoni"));
+        assert_eq!(l("/x/Telefoni/POCO F2 Pro/Mare/a.jpg", true).as_deref(), Some("POCO F2 Pro/Mare"));
+        assert_eq!(l("/x/Telefoni/Web/a.jpg", false).as_deref(), Some("Telefoni/Web"));
+        assert_eq!(layout(Path::new("/a.jpg"), Path::new("/"), true), None);
+    }
+
+    #[test]
+    fn kept_folders_are_not_divided_or_renamed() {
+        let mut items = many(3, t(5, 3, 10), Some(MILANO));
+        items.extend(many(3, t(9, 20, 10), Some(CAMOGLI)));
+        items.iter_mut().for_each(|i| i.layout = Some("Telefoni/Web".into()));
+        items.push(item(meta(None, None)));
+        let g = group(&items, &[], &["telefoni/web".into()], true);
+        let got: Vec<_> = g.iter().map(|g| (g.kind, g.items.len(), g.candidates[0].album.as_str(), g.candidates[0].is_new)).collect();
+        assert_eq!(got, [(GroupKind::Folder, 6, "telefoni/web", false), (GroupKind::Undated, 1, "Senza data", true)]);
     }
 
     #[test]

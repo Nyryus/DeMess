@@ -65,7 +65,10 @@ export interface Group {
 }
 export interface Plan {
   items: PlanItem[];
+  /** Le foto divise per data e luogo. */
   groups: Group[];
+  /** Le stesse foto nelle cartelle da cui arrivano. Vuoto se non è stata aggiunta una cartella. */
+  kept: Group[];
   errors: string[];
   can_move: boolean;
   cancelled: boolean;

@@ -24,11 +24,21 @@
     open: boolean;
   }
   let nextKey = 0;
+  const toCards = (groups: Group[]): Card[] =>
+    groups.map((g) => ({ ...g, key: nextKey++, album: g.candidates[0].album, skip: false, open: false }));
   // Il piano non cambia mai: ne arriva uno nuovo insieme a un componente nuovo.
   // svelte-ignore state_referenced_locally
-  let cards = $state<Card[]>(
-    plan.groups.map((g) => ({ ...g, key: nextKey++, album: g.candidates[0].album, skip: false, open: false })),
-  );
+  let cards = $state<Card[]>(toCards(plan.groups));
+  /** Le foto restano nelle cartelle da cui arrivano, invece di essere divise per data e luogo. */
+  let keep = $state(false);
+  /** L'altra disposizione, con le modifiche già fatte: cambiando idea si ritrova com'era. */
+  // svelte-ignore state_referenced_locally
+  let other = toCards(plan.kept);
+  function arrange(value: boolean) {
+    if (value === keep) return;
+    [cards, other] = [other, $state.snapshot(cards)];
+    keep = value;
+  }
   let selected = $state.raw(new Set<number>());
   /** Foto già presenti in un altro file che l'utente vuole aggiungere lo stesso. */
   let readd = $state.raw(new Set<number>());
@@ -160,6 +170,19 @@
 
   <div class="list">
     <AlreadyHere {plan} bind:readd onopen={(list) => { viewing = list; at = 0; }} />
+    {#if fresh && plan.kept.length}
+      <fieldset class="arrange">
+        <legend class="sr">Come disporre le foto</legend>
+        <label>
+          <input type="radio" name="arrange" checked={!keep} onchange={() => arrange(false)} />
+          <span>Dividi per data e luogo<small>Gli album nascono dalle foto, senza guardare le cartelle di origine.</small></span>
+        </label>
+        <label>
+          <input type="radio" name="arrange" checked={keep} onchange={() => arrange(true)} />
+          <span>Tieni le mie cartelle<small>Ogni sottocartella diventa un album, con lo stesso nome.</small></span>
+        </label>
+      </fieldset>
+    {/if}
     {#if conflicts}
       <p class="note">
         In {count(conflicts, "foto", "foto")} la data nel nome del file non coincide con quella dei metadati. Ho usato i metadati: le trovi segnate con «data?».
@@ -313,6 +336,9 @@
   .pick { flex: 1; max-width: 380px; }
   .pick :global(ul) { top: auto; bottom: calc(100% + 2px); }
   fieldset { border: 0; margin: 0; padding: 0; display: flex; gap: 16px; }
+  .arrange { flex-wrap: wrap; gap: 12px 32px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .arrange label { display: flex; gap: 10px; align-items: baseline; }
+  .arrange small { display: block; font-size: inherit; color: var(--dim); }
   .size { margin-left: auto; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
