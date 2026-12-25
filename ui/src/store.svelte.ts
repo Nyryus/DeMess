@@ -1,4 +1,4 @@
-import { api, type Album, type Photo, type Viewable, type Plan, type Progress, type Sort, type Unmess, type UnmessOptions, type ViewerChoice } from "./api";
+import { api, type Album, type Edit, type Photo, type RetouchReport, type Viewable, type Plan, type Progress, type Sort, type Unmess, type UnmessOptions, type ViewerChoice } from "./api";
 import { count, fmtSize } from "./format";
 
 export type View = "library" | "plan" | "history" | "unmess" | "settings";
@@ -35,6 +35,7 @@ class Store {
     minutes: 10,
     level: "normal",
     undated: false,
+    retouch: true,
     ...JSON.parse(localStorage.getItem("unmess") ?? "{}"),
     // Dimenticare le scelte vale per una ricerca sola.
     remember: true,
@@ -44,10 +45,10 @@ class Store {
   task = $state<string | null>(null);
   progress = $state.raw<Progress | null>(null);
   thumbs = $state.raw<Progress | null>(null);
-  toast = $state<{ text: string; details?: string[]; error?: boolean; undo?: number } | null>(null);
+  toast = $state<{ text: string; details?: string[]; error?: boolean; undo?: number | number[] } | null>(null);
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  notify(text: string, extra: { details?: string[]; error?: boolean; undo?: number } = {}) {
+  notify(text: string, extra: { details?: string[]; error?: boolean; undo?: number | number[] } = {}) {
     clearTimeout(this.#timer);
     this.toast = { text, ...extra };
     if (!extra.error && !extra.details?.length) this.#timer = setTimeout(() => (this.toast = null), 9000);
@@ -202,8 +203,26 @@ class Store {
     }
   }
 
-  /** Sposta le foto nel Cestino di Windows. Dice se qualcosa è cambiato. */
-  async trash(ids: number[]) {
+  /** Salva versioni ritoccate come file nuovi. Restituisce il resoconto solo se sono riuscite tutte. */
+  async retouch(requests: { id: number; edit: Edit }[]) {
+    const r = await this.run("Salvo le foto ritoccate", async () => {
+      const r = await api.retouch(requests);
+      await this.refresh();
+      return r;
+    });
+    if (!r) return;
+    const text = count(r.saved.length, "foto ritoccata salvata", "foto ritoccate salvate");
+    if (r.errors.length || r.cancelled) {
+      const why = r.cancelled ? "interrotto prima di finire" : count(r.errors.length, "non riuscita", "non riuscite");
+      this.notify(`${text}, ${why}. Nessuna foto è andata nel Cestino.`, { details: r.errors, error: true, undo: r.batch ?? undefined });
+    } else {
+      this.notify(text, { undo: r.batch ?? undefined });
+    }
+    return r;
+  }
+
+  /** Sposta le foto nel Cestino di Windows. Dice se qualcosa è cambiato. `saved` è il salvataggio appena fatto, da annullare insieme. */
+  async trash(ids: number[], saved?: RetouchReport) {
     // L'elenco si aggiorna prima di accettare altri comandi: Canc premuto due volte non colpisce la stessa foto.
     const r = await this.run("Sposto nel Cestino", async () => {
       const r = await api.trash(ids);
@@ -211,21 +230,31 @@ class Store {
       return r;
     });
     if (!r) return false;
-    const text = `${count(r.discarded, "file spostato", "file spostati")} nel Cestino`;
+    const before = saved?.saved.length ? `${count(saved.saved.length, "foto ritoccata salvata", "foto ritoccate salvate")}, ` : "";
+    const text = `${before}${count(r.discarded, "file spostato", "file spostati")} nel Cestino`;
+    // Prima tornano gli originali, poi si tolgono le versioni ritoccate.
+    const undo = [r.batch, saved?.batch].filter((b) => b != null);
     if (r.errors.length) {
-      this.notify(`${text}, ${r.errors.length} non riusciti`, { details: r.errors, error: true, undo: r.batch ?? undefined });
+      this.notify(`${text}, ${r.errors.length} non riusciti`, { details: r.errors, error: true, undo: undo.length ? undo : undefined });
     } else {
-      this.notify(`${text}, ${fmtSize(r.bytes)}. Lo spazio si libera svuotandolo.`, { undo: r.batch ?? undefined });
+      this.notify(`${text}, ${fmtSize(r.bytes)}. Lo spazio si libera svuotandolo.`, { undo: undo.length ? undo : undefined });
     }
     return true;
   }
 
-  async undo(batch: number) {
-    const r = await this.run("Annullo", () => api.undo(batch));
-    if (!r) return;
-    await this.refresh();
-    if (r.skipped.length) {
-      this.notify(`Annullato, ma ${r.skipped.length} file sono rimasti dov'erano`, { details: r.skipped, error: true });
+  async undo(batches: number | number[]) {
+    const skipped = await this.run("Annullo", async () => {
+      const out: string[] = [];
+      try {
+        for (const b of [batches].flat()) out.push(...(await api.undo(b)).skipped);
+      } finally {
+        await this.refresh();
+      }
+      return out;
+    });
+    if (!skipped) return;
+    if (skipped.length) {
+      this.notify(`Annullato, ma ${skipped.length} file sono rimasti dov'erano`, { details: skipped, error: true });
     } else {
       this.notify("Annullato: i file sono tornati com'erano");
     }

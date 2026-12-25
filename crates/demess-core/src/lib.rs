@@ -16,6 +16,8 @@ pub mod meta;
 pub mod names;
 pub mod ops;
 pub mod plan;
+pub mod retouch;
+mod scene;
 pub mod reveal;
 pub mod similar;
 pub mod trash;

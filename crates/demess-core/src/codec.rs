@@ -130,26 +130,86 @@ fn exif_of(path: &Path) -> Option<Vec<u8>> {
     any.then(|| out.into_inner())
 }
 
-/// Azzera l'orientamento in un blocco TIFF.
-fn upright(mut b: Vec<u8>) -> Vec<u8> {
-    let big = b.starts_with(b"MM");
-    let n16 = |b: &[u8], at: usize| {
-        let s: [u8; 2] = b.get(at..at + 2)?.try_into().ok()?;
-        Some(if big { u16::from_be_bytes(s) } else { u16::from_le_bytes(s) } as usize)
-    };
-    let n32 = |b: &[u8], at: usize| {
-        let s: [u8; 4] = b.get(at..at + 4)?.try_into().ok()?;
-        Some(if big { u32::from_be_bytes(s) } else { u32::from_le_bytes(s) } as usize)
-    };
-    let place = (|| {
-        let ifd = n32(&b, 4)?;
-        let at = (0..n16(&b, ifd)?).map(|i| ifd + 2 + i * 12).find(|e| n16(&b, *e) == Some(0x112))?;
-        b.get(at + 8..at + 10).map(|_| at + 8)
-    })();
-    if let Some(p) = place {
-        b[p..p + 2].copy_from_slice(&if big { 1u16.to_be_bytes() } else { 1u16.to_le_bytes() });
+/// Un blocco TIFF, da ritoccare senza spostare nulla: i dati dei produttori contengono posizioni assolute.
+struct Tiff {
+    b: Vec<u8>,
+    big: bool,
+}
+
+impl Tiff {
+    fn new(b: Vec<u8>) -> Tiff {
+        Tiff { big: b.starts_with(b"MM"), b }
     }
-    b
+    fn n16(&self, at: usize) -> Option<usize> {
+        let s: [u8; 2] = self.b.get(at..at.checked_add(2)?)?.try_into().ok()?;
+        Some(if self.big { u16::from_be_bytes(s) } else { u16::from_le_bytes(s) } as usize)
+    }
+    fn n32(&self, at: usize) -> Option<usize> {
+        let s: [u8; 4] = self.b.get(at..at.checked_add(4)?)?.try_into().ok()?;
+        Some(if self.big { u32::from_be_bytes(s) } else { u32::from_le_bytes(s) } as usize)
+    }
+    /// Posizione di una voce in un elenco di voci.
+    fn find(&self, ifd: usize, tag: usize) -> Option<usize> {
+        (0..self.n16(ifd)?).map(|i| ifd + 2 + i * 12).find(|e| self.n16(*e) == Some(tag))
+    }
+    /// Cambia un numero singolo, se la voce c'è.
+    fn set(&mut self, ifd: usize, tag: usize, value: u32) -> Option<()> {
+        let e = self.find(ifd, tag)?;
+        let short = self.n16(e + 2)? == 3;
+        let v = match (short, self.big) {
+            (true, true) => (value as u16).to_be_bytes().to_vec(),
+            (true, false) => (value as u16).to_le_bytes().to_vec(),
+            (false, true) => value.to_be_bytes().to_vec(),
+            (false, false) => value.to_le_bytes().to_vec(),
+        };
+        self.b.get_mut(e + 8..e + 8 + v.len())?.copy_from_slice(&v);
+        Some(())
+    }
+}
+
+/// Azzera l'orientamento in un blocco TIFF.
+fn upright(b: Vec<u8>) -> Vec<u8> {
+    let mut t = Tiff::new(b);
+    if let Some(ifd) = t.n32(4) {
+        t.set(ifd, 0x112, 1);
+    }
+    t.b
+}
+
+/// Dopo un ritaglio i metadati non devono più descrivere l'immagine di prima.
+pub fn reframe_metadata(p: &mut Picture, meta: &crate::meta::Meta) {
+    if let Some(b) = p.exif.take() {
+        let mut t = Tiff::new(b);
+        if let Some(ifd) = t.n32(4) {
+            t.set(ifd, 0x100, p.width);
+            t.set(ifd, 0x101, p.height);
+            if let Some(exif) = t.find(ifd, 0x8769).and_then(|e| t.n32(e + 8)) {
+                t.set(exif, 0xA002, p.width);
+                t.set(exif, 0xA003, p.height);
+            }
+            // La miniatura incorporata, che Esplora file mostrerebbe, è quella vecchia: si stacca.
+            if let Some(next) = t.n16(ifd).map(|n| ifd + 2 + n * 12) {
+                if let Some(link) = t.b.get_mut(next..next + 4) {
+                    link.fill(0);
+                }
+            }
+        }
+        p.exif = Some(t.b);
+    }
+    // Gli XMP dei telefoni parlano anche di video e mappe HDR in coda al file, che qui non ci sono più.
+    p.xmp = p.xmp.take().and_then(|_| {
+        let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let words: String = meta.keywords.iter().map(|k| format!("<rdf:li>{}</rdf:li>", escape(k))).collect();
+        let subject = if words.is_empty() { words } else { format!("<dc:subject><rdf:Bag>{words}</rdf:Bag></dc:subject>") };
+        let rating = meta.rating.map(|r| format!(" xmp:Rating=\"{r}\"")).unwrap_or_default();
+        (!subject.is_empty() || !rating.is_empty()).then(|| {
+            format!(
+                "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" \
+                 xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\"{rating}>{subject}</rdf:Description></rdf:RDF></x:xmpmeta>"
+            )
+            .into_bytes()
+        })
+    });
 }
 
 /// Vero se le due immagini mostrano la stessa cosa, nello stesso verso.

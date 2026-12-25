@@ -4,6 +4,7 @@ use demess_core::convert::{self, ConvertReport};
 use demess_core::library::{AlbumInfo, FileRec, Library, ScanReport};
 use demess_core::ops::{self, ApplyReport, Assignment, CreatedAlbum, DiscardReport, HistoryEntry, Mode, UndoReport};
 use demess_core::plan::{self, Plan, Source};
+use demess_core::retouch::{self, RetouchReport};
 use demess_core::reveal;
 use demess_core::similar::{self, Unmess};
 use demess_core::viewer::{self, Viewer};
@@ -191,6 +192,13 @@ pub async fn unmess(app: AppHandle, ids: Vec<i64>, options: similar::Options) ->
 pub async fn discard(app: AppHandle, ids: Vec<i64>) -> Res<DiscardReport> {
     let lib = library(&app)?;
     long(app, move |_, task| ops::discard(&lib, &ids, task)).await
+}
+
+/// Salva versioni ritoccate come file nuovi, accanto agli originali.
+#[tauri::command]
+pub async fn retouch(app: AppHandle, requests: Vec<retouch::Request>) -> Res<RetouchReport> {
+    let lib = library(&app)?;
+    long(app, move |_, task| retouch::save(&lib, &requests, task)).await
 }
 
 /// Converte le foto indicate in un altro formato, dopo aver verificato ogni file nuovo.

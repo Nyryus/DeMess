@@ -17,7 +17,7 @@ fn main() -> anyhow::Result<()> {
     let ids: Vec<i64> = lib.list(None).iter().map(|f| f.id).collect();
     for level in [Level::Strict, Level::Normal, Level::Wide] {
         let t = std::time::Instant::now();
-        let u = similar::find(&lib, &ids, Options { minutes, level, undated: false, remember: true }, &task)?;
+        let u = similar::find(&lib, &ids, Options { minutes, level, undated: false, remember: true, retouch: false }, &task)?;
         println!("{level:?}: {} foto, {} gruppi in {:.1} s", u.compared, u.sets.len(), t.elapsed().as_secs_f32());
         for s in &u.sets {
             println!("  {:?}", s.kind);

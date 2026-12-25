@@ -263,16 +263,20 @@ fn convert_one(lib: &Library, j: &Job, options: Options) -> Result<Outcome> {
                 }
             }
         }
-        let after = meta::read(tmp, &fs::metadata(tmp)?, &[]);
-        // La data ricavata dal nome non conta: qui il nome è provvisorio.
-        let shot = |m: &meta::Meta| m.taken.filter(|_| m.date_source == Some(meta::DateSource::Exif));
-        if shot(&before) != shot(&after) || before.gps() != after.gps() || before.camera != after.camera {
-            bail!("data, luogo o fotocamera andrebbero persi, resta com'è");
-        }
-        Ok(())
+        same_facts(&before, &meta::read(tmp, &fs::metadata(tmp)?, &[]))
     })?;
     let record = format!("{} {} {}", source_hash.to_hex(), blake3::hash(&data).to_hex(), if exact && target == Target::Jxl { "jpeg" } else { "-" });
     Ok(Outcome::Done { size: data.len() as u64, exact, record })
+}
+
+/// Il file nuovo racconta lo stesso scatto?
+pub(crate) fn same_facts(before: &meta::Meta, after: &meta::Meta) -> Result<()> {
+    // La data ricavata dal nome non conta: il nome del file nuovo è provvisorio.
+    let shot = |m: &meta::Meta| m.taken.filter(|_| m.date_source == Some(meta::DateSource::Exif));
+    if shot(before) != shot(after) || before.gps() != after.gps() || before.camera != after.camera {
+        bail!("data, luogo o fotocamera andrebbero persi, resta com'è");
+    }
+    Ok(())
 }
 
 /// Sistema un gruppo di foto convertite: originali nel Cestino, file che le accompagnano, indice.
@@ -304,7 +308,7 @@ fn settle(lib: &Library, batch: i64, ready: Vec<(&Job, u64, bool, String)>, opti
                 report.exact += exact as usize;
                 report.before += j.file.size;
                 report.after += size;
-                carry_sidecars(lib, batch, j, options.keep, report)?;
+                carry_sidecars(lib, batch, &j.src, &j.dst, options.keep, &mut report.skipped)?;
                 let name = j.dst.file_name().unwrap_or_default().to_string_lossy();
                 let rel = if j.file.album.is_empty() { name.to_string() } else { format!("{}/{name}", j.file.album) };
                 if !options.keep {
@@ -337,18 +341,22 @@ fn settle(lib: &Library, batch: i64, ready: Vec<(&Job, u64, bool, String)>, opti
 }
 
 /// I file legati al nome completo, come `foto.jpg.json`, seguono la foto nel suo nuovo nome.
-fn carry_sidecars(lib: &Library, batch: i64, j: &Job, keep: bool, report: &mut ConvertReport) -> Result<()> {
-    let dir = j.src.parent().context("file senza cartella")?;
+pub(crate) fn carry_sidecars(lib: &Library, batch: i64, src: &Path, new_file: &Path, keep: bool, skipped: &mut Vec<String>) -> Result<()> {
+    let dir = src.parent().context("file senza cartella")?;
     let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().to_string();
     let stem = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().to_string();
-    let (old, new) = (name(&j.src), name(&j.dst));
-    for c in meta::companions(&j.src, &sidecar_names(dir)) {
+    let (old, new) = (name(src), name(new_file));
+    for c in meta::companions(src, &sidecar_names(dir)) {
+        // I ritocchi di iOS riguardano il file da cui sono nati, non una sua copia.
+        if keep && meta::ext(&c) == "aae" {
+            continue;
+        }
         let n = name(&c);
         let own = n.to_lowercase().starts_with(&format!("{}.", old.to_lowercase()));
         let to = if own {
             format!("{new}{}", &n[old.len()..])
-        } else if stem(&j.src) != stem(&j.dst) {
-            format!("{}{}", stem(&j.dst), &n[stem(&j.src).len()..])
+        } else if stem(src) != stem(new_file) {
+            format!("{}{}", stem(new_file), &n[stem(src).len()..])
         } else {
             continue;
         };
@@ -365,7 +373,7 @@ fn carry_sidecars(lib: &Library, batch: i64, j: &Job, keep: bool, report: &mut C
         match r {
             Ok(hash) => db.execute("UPDATE ops SET done=1, hash=?2 WHERE id=?1", params![op, hash])?,
             Err(e) => {
-                report.skipped.push(format!("{}: {e}", c.display()));
+                skipped.push(format!("{}: {e}", c.display()));
                 db.execute("DELETE FROM ops WHERE id=?1", [op])?
             }
         };

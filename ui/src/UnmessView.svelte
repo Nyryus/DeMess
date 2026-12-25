@@ -1,9 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, photoUrl, type Photo, type SimilarSet, type Unmess } from "./api";
+  import { api, photoUrl, type Edit, type Photo, type RetouchReport, type SimilarSet, type Unmess } from "./api";
   import ComparePane, { type Zoom } from "./ComparePane.svelte";
+  import { describe, NO_EDIT } from "./edit";
   import { count, fmtNum, fmtRange, fmtSize } from "./format";
-  import { IconBack, IconFilter, IconFinish, IconKeepAll, IconTrash, IconX } from "./icons";
+  import { IconBack, IconFilter, IconFinish, IconKeep, IconKeepAll, IconTrash, IconX } from "./icons";
+  import RetouchDialog from "./RetouchDialog.svelte";
+  import Retouched from "./Retouched.svelte";
+  import RetouchPane from "./RetouchPane.svelte";
   import { store } from "./store.svelte";
   import Thumb from "./Thumb.svelte";
   import UnmessDialog, { fmtWindow, levels } from "./UnmessDialog.svelte";
@@ -15,9 +19,20 @@
   const sets = result.sets;
   const suggested = (s: SimilarSet) => new Set([...s.shots.keys()].filter((i) => s.shots[i].drop));
 
+  /** Le versioni ritoccate di un gruppo, per posizione della foto da cui partono. */
+  type Retouch = { edit: Edit; notes: string[]; suggested: boolean };
+  let retouched = $state.raw(
+    sets.map((s) => new Map<number, Retouch>(s.proposal ? [[s.proposal.shot, { ...s.proposal, suggested: true }]] : [])),
+  );
+  /** Quelle da salvare. */
+  let add = $state.raw(sets.map(() => new Set<number>()));
+  /** Nella vista una versione ritoccata ha la posizione della sua foto più il numero di foto del gruppo. */
+  const isRetouch = (i: number) => i >= set!.shots.length;
+  const shotOf = (i: number) => i % set!.shots.length;
+
   /** Per ogni gruppo, le posizioni delle foto da scartare. Conta solo se il gruppo è confermato. */
   let drop = $state.raw(sets.map(suggested));
-  /** Tra quelle da scartare, le foto già tolte dalla vista. */
+  /** Le foto già tolte dalla vista: da scartare, o versioni ritoccate che non interessano. */
   let gone = $state.raw(sets.map(() => new Set<number>()));
   let confirmed = $state.raw(sets.map(() => false));
   let current = $state(0);
@@ -26,7 +41,16 @@
   let stage = $state({ w: 0, h: 0 });
 
   const set = $derived(sets[current] as SimilarSet | undefined);
-  const shown = $derived(set ? set.shots.map((s, i) => ({ s, i })).filter((x) => !gone[current].has(x.i)) : []);
+  const shown = $derived.by(() => {
+    if (!set) return [];
+    const n = set.shots.length;
+    const all = set.shots.flatMap((s, i) => {
+      const r = retouched[current].get(i);
+      return r ? [{ s, i, r: undefined }, { s, i: n + i, r }] : [{ s, i, r: undefined }];
+    });
+    return all.filter((x) => !gone[current].has(x.i));
+  });
+  const goneShots = $derived(set ? [...gone[current]].filter((i) => !isRetouch(i)).length : 0);
   const pending = $derived(sets.findIndex((_, i) => !confirmed[i]));
   const copiesLeft = $derived(sets.filter((s, i) => s.kind === "copies" && !confirmed[i]).length);
 
@@ -36,6 +60,10 @@
     sets.forEach((s, g) => confirmed[g] && drop[g].forEach((i) => files(s, i).forEach((f) => out.set(f.id, f))));
     return [...out.values()];
   });
+  /** Le versioni ritoccate da salvare, nei gruppi confermati. */
+  const saves = $derived(
+    sets.flatMap((s, g) => (confirmed[g] ? [...add[g]].map((i) => ({ g, i, photo: s.shots[i].file, edit: retouched[g].get(i)!.edit })) : [])),
+  );
   const bytes = $derived(discarded.reduce((n, f) => n + f.size, 0));
 
   /** Sotto questa altezza non si riconosce più nulla: i gruppi molto grandi scorrono. */
@@ -74,13 +102,27 @@
     drop = drop.map((d, i) => (i === current ? next : d));
   }
   function toggle(i: number) {
-    if (!set || i >= set.shots.length || gone[current].has(i)) return;
+    if (!shown.some((x) => x.i === i)) return;
     focus = i;
+    if (isRetouch(i)) {
+      setAdd(shotOf(i), !add[current].has(shotOf(i)));
+      return;
+    }
     const next = new Set(drop[current]);
     if (!next.delete(i)) next.add(i);
     setDrop(next);
   }
-  const only = (i: number) => setDrop(new Set([...set!.shots.keys()].filter((k) => k !== i)));
+  function setAdd(shot: number, on: boolean) {
+    const next = new Set(add[current]);
+    if (on) next.add(shot);
+    else next.delete(shot);
+    add = add.map((a, g) => (g === current ? next : a));
+  }
+  /** Tiene solo questa foto, o solo questa versione ritoccata. */
+  function only(i: number) {
+    setDrop(new Set([...set!.shots.keys()].filter((k) => k !== i)));
+    add = add.map((a, g) => (g === current ? new Set(isRetouch(i) ? [shotOf(i)] : []) : a));
+  }
   const setGone = (next: Set<number>) => (gone = gone.map((g, i) => (i === current ? next : g)));
 
   let advanced = 0;
@@ -98,9 +140,11 @@
       advanced = Date.now();
       return;
     }
-    const next = new Set(drop[current]).add(i);
+    const next = new Set(drop[current]);
+    if (isRetouch(i)) setAdd(shotOf(i), false);
+    else next.add(i);
     // Tolta l'unica da tenere, sulle altre non si è ancora deciso: restano tutte.
-    if (left.every((k) => next.has(k))) left.forEach((k) => next.delete(k));
+    if (left.every((k) => (isRetouch(k) ? !add[current].has(shotOf(k)) : next.has(k)))) left.forEach((k) => next.delete(k));
     drop = drop.map((d, g) => (g === current ? next : d));
     if (focus === i) focus = left[Math.min(at, left.length - 1)];
   }
@@ -108,10 +152,30 @@
     const g = new Set(gone[current]);
     g.delete(i);
     setGone(g);
+    focus = i;
+    if (isRetouch(i)) return;
     const d = new Set(drop[current]);
     d.delete(i);
     setDrop(d);
-    focus = i;
+  }
+
+  /** Posizione della foto che si sta ritoccando. */
+  let editing = $state<number | null>(null);
+  // I RAW si vedono grazie a Windows, ma non si possono riscrivere.
+  const canRetouch = (f: Photo) => set?.kind === "similar" && !/\.(dng|cr2|cr3|nef|arw|orf|rw2|raf|pef|srw)$/i.test(f.name);
+  function saveEdit(edit: Edit) {
+    const shot = editing!;
+    editing = null;
+    const id = set!.shots.length + shot;
+    const p = set!.proposal;
+    const suggested = p?.shot === shot && JSON.stringify(p.edit) === JSON.stringify(edit);
+    const r = { edit, suggested, notes: suggested ? p.notes : describe(edit) };
+    retouched = retouched.map((m, g) => (g === current ? new Map(m).set(shot, r) : m));
+    const g = new Set(gone[current]);
+    g.delete(id);
+    setGone(g);
+    setAdd(shot, true);
+    focus = id;
   }
 
   /** Conferma i gruppi e ne ricorda le scelte, anche se poi si esce senza spostare nulla. */
@@ -140,7 +204,7 @@
 
   function key(e: KeyboardEvent) {
     const el = e.target as HTMLElement;
-    if (store.task || filters || el.tagName === "SELECT" || (el.tagName === "INPUT" && e.key !== "Escape")) return;
+    if (store.task || filters || editing !== null || el.tagName === "SELECT" || (el.tagName === "INPUT" && e.key !== "Escape")) return;
     // Un pulsante raggiunto con Tab risponde da solo a Invio e spazio.
     if (el.tagName === "BUTTON" && (e.key === "Enter" || e.key === " ")) return;
     if (!set) {
@@ -161,23 +225,51 @@
       x: () => dismiss(focus),
       Delete: () => dismiss(focus),
       t: keepAll,
+      r: () => canRetouch(set.shots[shotOf(focus)].file) && (editing = shotOf(focus)),
+      a: () => {
+        const r = shown.find((x) => x.r && shotOf(x.i) === shotOf(focus)) ?? shown.find((x) => x.r);
+        if (r) toggle(r.i);
+      },
       z: () => (zoom = zoom.z > 1 ? { z: 1, x: 0.5, y: 0.5 } : { ...zoom, z: 4 }),
       Escape: () => (zoom = { z: 1, x: 0.5, y: 0.5 }),
     };
-    const f = /^[1-9]$/.test(e.key) ? () => toggle(Number(e.key) - 1) : act[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    const f = /^[1-9]$/.test(e.key) ? () => Number(e.key) <= set.shots.length && toggle(Number(e.key) - 1) : act[e.key.length === 1 ? e.key.toLowerCase() : e.key];
     if (!f || e.ctrlKey || e.altKey || e.metaKey) return;
     e.preventDefault();
     f();
   }
 
   async function finish() {
-    if (await store.trash(discarded.map((f) => f.id))) store.closeUnmess();
+    const ids = discarded.map((f) => f.id);
+    let saved: RetouchReport | undefined;
+    // Prima i file nuovi: se uno non riesce, nessun originale lascia il suo posto.
+    if (saves.length) {
+      const todo = saves;
+      saved = await store.retouch(todo.map((s) => ({ id: s.photo.id, edit: s.edit })));
+      if (!saved) return;
+      const made = new Map(saved.saved.map((s) => [s.from, s.id]));
+      const groups = [...new Set(todo.filter((s) => made.has(s.photo.id)).map((s) => s.g))];
+      // La versione nuova entra nel gruppo già deciso, altrimenti alla prossima ricerca lo riaprirebbe.
+      await api
+        .rememberChoices(groups.map((g) => {
+          const at = (dropped: boolean) => sets[g].shots.filter((_, i) => drop[g].has(i) === dropped).map((s) => s.file.id);
+          const born = todo.filter((s) => s.g === g).flatMap((s) => made.get(s.photo.id) ?? []);
+          return { copies: false, kept: [...at(false), ...born], dropped: at(true) };
+        }))
+        .catch((e) => store.notify(`Scelta non ricordata: ${e}`, { error: true }));
+      if (saved.errors.length || saved.cancelled) {
+        // Quelle riuscite non vanno salvate due volte.
+        add = add.map((a, g) => new Set([...a].filter((i) => !made.has(sets[g].shots[i].file.id))));
+        return;
+      }
+    }
+    if (!ids.length || (await store.trash(ids, saved))) store.closeUnmess();
   }
   onMount(() => (document.activeElement as HTMLElement | null)?.blur());
 
   let filters = $state(false);
   // Cercando di nuovo si perderebbero gli scarti confermati ma non ancora spostati.
-  const locked = $derived(!!store.task || discarded.length > 0);
+  const locked = $derived(!!store.task || discarded.length > 0 || saves.length > 0);
 </script>
 
 <svelte:window onkeydown={key} />
@@ -190,7 +282,7 @@
       {#if set}
         <h1>{set.kind === "copies" ? "Copie identiche" : "Foto simili"}</h1>
         <p class="dim num">
-          Gruppo {fmtNum(current + 1)} di {fmtNum(sets.length)}, {count(set.shots.length, "foto", "foto")}{gone[current].size ? ` (${count(gone[current].size, "scartata", "scartate")})` : ""}{set.kind === "similar" && set.shots[0].file.meta.taken != null
+          Gruppo {fmtNum(current + 1)} di {fmtNum(sets.length)}, {count(set.shots.length, "foto", "foto")}{goneShots ? ` (${count(goneShots, "scartata", "scartate")})` : ""}{set.kind === "similar" && set.shots[0].file.meta.taken != null
             ? `, ${fmtRange(set.shots[0].file.meta.taken, set.shots.at(-1)!.file.meta.taken)}`
             : ""}
         </p>
@@ -204,7 +296,7 @@
       <button
         onclick={() => (filters = true)}
         disabled={locked}
-        title={discarded.length ? "Hai foto da scartare: concludi prima di cercare in modo diverso" : "Cerca di nuovo con altri filtri"}
+        title={locked ? "Hai scelte da completare: concludi prima di cercare in modo diverso" : "Cerca di nuovo con altri filtri"}
       ><IconFilter />Filtri</button>
       <button onclick={() => store.closeUnmess()} disabled={!!store.task} title="Le foto restano dove sono. Le scelte sui gruppi confermati vengono ricordate."><IconX />Esci senza spostare</button>
     </div>
@@ -213,27 +305,43 @@
   {#if set}
     <div class="work">
       <div class="stage" style:grid-template-columns={`repeat(${columns}, minmax(0, 1fr))`} style:grid-auto-rows={`minmax(${ROW}px, 1fr)`} bind:clientWidth={stage.w} bind:clientHeight={stage.h}>
-        {#each shown as { s, i } (`${current}-${s.file.id}`)}
-          <ComparePane
-            shot={s}
-            number={i + 1}
-            copies={set.kind === "copies"}
-            best={i === set.best}
-            dropped={drop[current].has(i)}
-            focused={i === focus}
-            bind:zoom
-            ondismiss={() => dismiss(i)}
-            ontoggle={() => toggle(i)}
-            onfocus={() => (focus = i)}
-          />
+        {#each shown as { s, i, r } (`${current}-${i}`)}
+          {#if r}
+            <RetouchPane
+              photo={s.file}
+              edit={r.edit}
+              notes={r.notes}
+              suggested={r.suggested}
+              added={add[current].has(shotOf(i))}
+              focused={i === focus}
+              ontoggle={() => toggle(i)}
+              ondismiss={() => dismiss(i)}
+              onedit={() => { focus = i; editing = shotOf(i); }}
+              onfocus={() => (focus = i)}
+            />
+          {:else}
+            <ComparePane
+              shot={s}
+              number={i + 1}
+              copies={set.kind === "copies"}
+              best={i === set.best}
+              dropped={drop[current].has(i)}
+              focused={i === focus}
+              bind:zoom
+              ondismiss={() => dismiss(i)}
+              ontoggle={() => toggle(i)}
+              onfocus={() => (focus = i)}
+              onretouch={canRetouch(s.file) ? () => { focus = i; editing = i; } : undefined}
+            />
+          {/if}
         {/each}
       </div>
       {#if gone[current].size}
         <div class="film">
           <span class="dim">Scartate</span>
-          {#each [...gone[current]].map((i) => ({ i, f: set.shots[i].file })) as { i, f } (f.id)}
+          {#each [...gone[current]].map((i) => ({ i, f: set.shots[shotOf(i)].file, r: isRetouch(i) ? retouched[current].get(shotOf(i)) : undefined })) as { i, f, r } (i)}
             <button class="cell" onclick={() => restore(i)} title={`Rimetti ${f.name} tra le foto da scegliere`} aria-label={`Rimetti ${f.name}`}>
-              <Thumb origin="lib" id={f.id} hash={f.hash} name={f.name} meta={f.meta} />
+              {#if r}<Retouched photo={f} edit={r.edit} size="thumb" />{:else}<Thumb origin="lib" id={f.id} hash={f.hash} name={f.name} meta={f.meta} />{/if}
             </button>
           {/each}
         </div>
@@ -249,17 +357,27 @@
           <p>Tra queste foto non ci sono copie né scatti simili vicini nel tempo.</p>
           <p class="dim">Dai filtri puoi allargare l'intervallo o la somiglianza.</p>
         {/if}
-      {:else if discarded.length}
-        <p>
-          Queste foto vanno nel Cestino di Windows. Le altre restano dove sono, e puoi annullare dalla Cronologia finché non
-          svuoti il Cestino.
-        </p>
-        <ul>
-          {#each discarded.slice(0, 500) as f (f.id)}
-            <li title={f.rel}><Thumb origin="lib" id={f.id} hash={f.hash} name={f.name} meta={f.meta} /></li>
-          {/each}
-        </ul>
-        {#if discarded.length > 500}<p class="dim">e altre {fmtNum(discarded.length - 500)}</p>{/if}
+      {:else if discarded.length || saves.length}
+        {#if saves.length}
+          <p>{saves.length === 1 ? "Questa versione ritoccata diventa un file nuovo" : "Queste versioni ritoccate diventano file nuovi"} accanto all'originale, con la stessa data e lo stesso luogo.</p>
+          <ul>
+            {#each saves as s (`${s.g}-${s.i}`)}
+              <li title={`${s.photo.rel}: ${describe(s.edit).join(", ")}`}><Retouched photo={s.photo} edit={s.edit} size="thumb" /></li>
+            {/each}
+          </ul>
+        {/if}
+        {#if discarded.length}
+          <p>
+            Queste foto vanno nel Cestino di Windows. Le altre restano dove sono, e puoi annullare dalla Cronologia finché non
+            svuoti il Cestino.
+          </p>
+          <ul>
+            {#each discarded.slice(0, 500) as f (f.id)}
+              <li title={f.rel}><Thumb origin="lib" id={f.id} hash={f.hash} name={f.name} meta={f.meta} /></li>
+            {/each}
+          </ul>
+          {#if discarded.length > 500}<p class="dim">e altre {fmtNum(discarded.length - 500)}</p>{/if}
+        {/if}
       {:else}
         <p>Hai scelto di tenere tutto: non c'è niente da spostare.</p>
       {/if}
@@ -286,28 +404,42 @@
       <button onclick={() => open(current - 1)} disabled={current === 0} title="Backspace"><IconBack />Indietro</button>
       <button onclick={keepAll} title="T"><IconKeepAll />Tieni tutte</button>
       <button class="primary" onclick={confirm} title="Invio">
-        {#if drop[current].size}<IconTrash />Scarta {drop[current].size} e continua{:else}<IconKeepAll />Tieni tutte e continua{/if}
+        {#if drop[current].size}<IconTrash />Scarta {drop[current].size}{:else}<IconKeepAll />Tieni tutte{/if}{add[current].size ? `, aggiungi ${add[current].size === 1 ? "la ritoccata" : `${add[current].size} ritoccate`}` : ""} e continua
       </button>
-      {#if drop[current].size === set.shots.length}<span class="bad">Così non resta nessuna foto del gruppo</span>{/if}
+      {#if drop[current].size === set.shots.length}<span class={{ bad: !add[current].size }}>{add[current].size ? "Del gruppo resta solo la versione ritoccata" : "Così non resta nessuna foto del gruppo"}</span>{/if}
       {#if set.kind === "copies" && copiesLeft > 1}
         <button class="push" onclick={confirmCopies}><IconKeepAll />Accetta per tutti i {fmtNum(copiesLeft)} gruppi di copie</button>
       {:else}
         <span class="keys dim">
-          <kbd>1</kbd>–<kbd>9</kbd> tieni o scarta <kbd>Clic destro</kbd> scarta subito <kbd>S</kbd> tieni solo questa <kbd>Z</kbd> ingrandisci <kbd>Invio</kbd> continua
+          <kbd>1</kbd>–<kbd>9</kbd> tieni o scarta <kbd>Clic destro</kbd> scarta subito <kbd>S</kbd> solo questa <kbd>R</kbd> ritocca {#if shown.some((x) => x.r)}<kbd>A</kbd> aggiungi {/if}<kbd>Z</kbd> zoom <kbd>Invio</kbd> continua
         </span>
       {/if}
-      <button class="end" onclick={() => open(sets.length)}><IconFinish />Concludi{discarded.length ? ` (${fmtNum(discarded.length)})` : ""}</button>
+      <button class="end" onclick={() => open(sets.length)}><IconFinish />Concludi{discarded.length + saves.length ? ` (${fmtNum(discarded.length + saves.length)})` : ""}</button>
     {:else}
       {#if sets.length}<button onclick={() => open(sets.length - 1)}><IconBack />Indietro</button>{/if}
-      {#if discarded.length}
-        <span class="num push">{count(discarded.length, "file", "file")}, {fmtSize(bytes)}</span>
-        <button class="primary" onclick={finish} disabled={!!store.task}><IconTrash />Sposta nel Cestino</button>
+      {#if discarded.length || saves.length}
+        <span class="num push">{[
+          saves.length ? count(saves.length, "ritoccata da salvare", "ritoccate da salvare") : "",
+          discarded.length ? `${count(discarded.length, "file", "file")} da scartare, ${fmtSize(bytes)}` : "",
+        ].filter(Boolean).join(", ")}</span>
+        <button class="primary" onclick={finish} disabled={!!store.task}>
+          {#if !discarded.length}<IconKeep />Salva{:else if saves.length}<IconTrash />Salva e sposta nel Cestino{:else}<IconTrash />Sposta nel Cestino{/if}
+        </button>
       {:else}
         <button class="primary push" onclick={() => store.closeUnmess()}><IconBack />Torna alle foto</button>
       {/if}
     {/if}
   </footer>
 </section>
+{#if editing !== null && set}
+  <RetouchDialog
+    photo={set.shots[editing].file}
+    edit={retouched[current].get(editing)?.edit ?? NO_EDIT}
+    suggestion={set.proposal?.shot === editing ? set.proposal.edit : undefined}
+    onclose={() => (editing = null)}
+    onsave={saveEdit}
+  />
+{/if}
 {#if filters}
   <UnmessDialog photos={store.unmessIds.length} onclose={() => (filters = false)} onstart={(o) => store.runUnmess(o)} />
 {/if}
