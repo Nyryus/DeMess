@@ -25,6 +25,13 @@
   const p = $derived(photos[index]);
   const url = (q: Viewable) => photoUrl("preview", q.origin ?? "lib", q.id, q.hash);
   let failed = $state("");
+  /** Le foto vicine si preparano solo quando quella mostrata è a fuoco, per non rallentarla. */
+  let loaded = $state("");
+  function ready(e: Event) {
+    // Scorrendo in fretta possono arrivare in ritardo gli avvisi delle foto già passate.
+    const src = (e.currentTarget as HTMLElement).getAttribute("src");
+    if (src === url(p)) loaded = src;
+  }
   let dialog: HTMLDialogElement;
   $effect(() => dialog.showModal());
 
@@ -58,11 +65,11 @@
     {:else}
       <!-- La miniatura, già pronta, riempie l'attesa dell'anteprima. -->
       <div class="frame" style:background-image={`url("${photoUrl("thumb", p.origin ?? "lib", p.id, p.hash)}")`}>
-        {#key `${p.origin}/${p.id}`}<img src={url(p)} alt={p.name} onerror={() => (failed = p.hash)} />{/key}
+        {#key `${p.origin}/${p.id}`}<img src={url(p)} alt={p.name} onload={ready} onerror={() => (failed = p.hash)} />{/key}
       </div>
     {/if}
     {#each [index + 1, index - 1] as n (n)}
-      {#if photos[n] && !photos[n].meta.cloud_only}<link rel="preload" as="image" href={url(photos[n])} />{/if}
+      {#if loaded === url(p) && photos[n] && !photos[n].meta.cloud_only}<link rel="preload" as="image" href={url(photos[n])} />{/if}
     {/each}
     <button class="nav prev" aria-label="Precedente" disabled={index === 0} onclick={() => go(-1)}><IconPrevious /></button>
     <button class="nav next" aria-label="Successiva" disabled={index === photos.length - 1} onclick={() => go(1)}><IconNext /></button>
