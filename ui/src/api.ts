@@ -101,6 +101,8 @@ export interface Shot {
   file: Photo;
   others: Photo[];
   notes: string[];
+  /** Proposta di partenza: scartarla. */
+  drop: boolean;
 }
 export interface SimilarSet {
   kind: "copies" | "similar";
@@ -112,12 +114,22 @@ export interface Unmess {
   compared: number;
   undated: number;
   unreadable: number;
+  /** Gruppi già decisi, che non vengono mostrati. */
+  settled: number;
   cancelled: boolean;
 }
 export interface UnmessOptions {
   minutes: number;
   level: "strict" | "normal" | "wide";
   undated: boolean;
+  /** Tiene conto delle scelte già fatte. Se no, le dimentica tutte. */
+  remember: boolean;
+}
+/** La decisione su un gruppo, da ricordare per le ricerche successive. */
+export interface Choice {
+  copies: boolean;
+  kept: number[];
+  dropped: number[];
 }
 export interface DiscardReport {
   batch: number | null;
@@ -166,6 +178,7 @@ export const api = {
   discard: () => invoke<void>("discard_plan"),
   move: (ids: number[], album: string) => invoke<ApplyReport>("move_to_album", { ids, album }),
   unmess: (ids: number[], options: UnmessOptions) => invoke<Unmess>("unmess", { ids, options }),
+  rememberChoices: (choices: Choice[]) => invoke<void>("remember_choices", { choices }),
   trash: (ids: number[]) => invoke<DiscardReport>("discard", { ids }),
   convert: (ids: number[], options: ConvertOptions) => invoke<ConvertReport>("convert", { ids, options }),
   createAlbum: (name: string) => invoke<{ album: string; batch: number }>("create_album", { name }),

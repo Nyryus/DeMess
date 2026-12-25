@@ -6,6 +6,7 @@
   import Grid from "./Grid.svelte";
   import { IconAddFolder, IconAlbumOpen, IconAscending, IconConvert, IconDescending, IconMove, IconPropose, IconRefresh, IconRename, IconSize, IconTrash, IconUnmess, IconX } from "./icons";
   import { store } from "./store.svelte";
+  import UnmessDialog from "./UnmessDialog.svelte";
   import Viewer from "./Viewer.svelte";
 
   let { add }: { add: (kind: "files" | "folder") => void } = $props();
@@ -13,7 +14,7 @@
   let selected = $state.raw(new Set<number>());
   let viewing = $state<number | null>(null);
   let side = $state(Number(localStorage.getItem("side")) || 168);
-  let dialog = $state<"move" | "rename" | "convert" | null>(null);
+  let dialog = $state<"move" | "rename" | "convert" | "unmess" | null>(null);
   let target = $state("");
   let grid = $state<Grid>();
 
@@ -43,7 +44,6 @@
   const chosen = $derived(selected.size ? [...selected] : store.photos.map((p) => p.id));
 
   const unmessable = $derived(store.photos.filter((p) => p.meta.kind === "photo" && (!selected.size || selected.has(p.id))));
-  const unmess = () => store.runUnmess(unmessable.map((p) => p.id));
   const propose = () => store.analyze(() => api.analyzeLibrary(chosen));
 
   async function move(ids: number[], album: string) {
@@ -96,7 +96,7 @@
       <div class="tools">
         <button class="primary" onclick={() => { target = ""; dialog = "move"; }} disabled={!!store.task} title="Puoi anche trascinare le foto su un album a sinistra"><IconMove />Sposta in un album</button>
         <button onclick={propose} disabled={!!store.task}><IconPropose />Proponi dove metterle</button>
-        <button onclick={unmess} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere"><IconUnmess />Unmess</button>
+        <button onclick={() => (dialog = "unmess")} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere"><IconUnmess />Unmess</button>
         <button onclick={() => (dialog = "convert")} disabled={!!store.task || !store.photos.length} title="Passa a JPEG XL per risparmiare spazio, o torna a JPG"><IconConvert />Converti</button>
         <button onclick={trash} disabled={!!store.task} title="Sposta nel Cestino di Windows (Canc)"><IconTrash />Elimina</button>
         <button class="plain" onclick={() => (selected = new Set())} title="Deseleziona (Esc)" aria-label="Deseleziona"><IconX /><span class="wide">Deseleziona</span></button>
@@ -116,7 +116,7 @@
           <button onclick={() => { target = store.album!; dialog = "rename"; }} disabled={!!store.task} title="Rinomina album" aria-label="Rinomina"><IconRename /><span class="wide">Rinomina</span></button>
           <button onclick={() => api.reveal(store.album!).catch((e) => store.notify(String(e), { error: true }))} title="Mostra in Esplora file" aria-label="Esplora file"><IconAlbumOpen /><span class="wide">Esplora file</span></button>
         {/if}
-        <button onclick={unmess} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere"><IconUnmess />Unmess</button>
+        <button onclick={() => (dialog = "unmess")} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere"><IconUnmess />Unmess</button>
         <button onclick={() => (dialog = "convert")} disabled={!!store.task || !store.photos.length} title="Passa a JPEG XL per risparmiare spazio, o torna a JPG"><IconConvert />Converti</button>
         <button onclick={() => store.scan()} disabled={!!store.task} title="Rileggi la cartella (F5)" aria-label="Aggiorna"><IconRefresh /><span class="wide">Aggiorna</span></button>
         <div class="sort">
@@ -158,7 +158,9 @@
   />
 {/if}
 
-{#if dialog === "convert"}
+{#if dialog === "unmess"}
+  <UnmessDialog photos={unmessable.length} onclose={() => (dialog = null)} onstart={(o) => store.runUnmess(o, unmessable.map((p) => p.id))} />
+{:else if dialog === "convert"}
   <ConvertDialog photos={selected.size ? store.photos.filter((p) => selected.has(p.id)) : store.photos} onclose={() => (dialog = null)} />
 {:else if dialog}
   <dialog {@attach modal} onclose={() => (dialog = null)}>

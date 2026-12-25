@@ -16,6 +16,11 @@ const BORDER: i32 = PATCH + 4;
 const ROTATIONS: usize = 32;
 /// Errore ammesso tra punti corrispondenti, in pixel della miniatura.
 const TOLERANCE: f32 = 5.0;
+const SHRINK: u32 = 4;
+/// Lato delle zone confrontate una per una, nell'immagine ridotta.
+const ZONE: i32 = 9;
+/// Quanto si cerca attorno alla posizione attesa: una mano che si muove appena non conta.
+const SEARCH: i32 = 2;
 
 struct Point {
     x: f32,
@@ -29,6 +34,8 @@ pub struct Features {
     luma: Vec<f32>,
     /// Colore medio su una griglia 4×4.
     chroma: Vec<f32>,
+    /// La miniatura ridotta di [`SHRINK`] volte, per confrontare le foto zona per zona.
+    small: GrayImage,
 }
 
 /// Generatore pseudocasuale fisso: gli stessi dati danno sempre lo stesso risultato.
@@ -130,7 +137,8 @@ pub fn extract(img: &GrayImage, rgb: &image::RgbImage) -> Features {
             [0.5 * r - 0.4187 * g - 0.0813 * b, -0.1687 * r - 0.3313 * g + 0.5 * b]
         })
         .collect();
-    Features { points, luma: small.pixels().map(|p| p[0] as f32).collect(), chroma }
+    let (w, h) = ((img.width() / SHRINK).max(1), (img.height() / SHRINK).max(1));
+    Features { points, luma: small.pixels().map(|p| p[0] as f32).collect(), chroma, small: shrink(img, w, h) }
 }
 
 fn shrink(img: &GrayImage, w: u32, h: u32) -> GrayImage {
@@ -223,14 +231,125 @@ fn box_blur(px: &[u8], w: usize, h: usize) -> Vec<u16> {
     out
 }
 
-/// Quanti punti delle due foto si corrispondono con un unico spostamento, rotazione e zoom.
-/// Foto diverse restano di solito sotto 10, scatti quasi uguali superano 100.
-pub fn similarity(a: &Features, b: &Features) -> u32 {
-    let flat = nearly_equal(a, b);
-    let pairs = matches(&a.points, &b.points);
-    let n = consensus(&pairs);
+/// Rotazione, zoom e spostamento che portano i punti di una foto su quelli dell'altra.
+/// Lo zoom con rotazione è un numero complesso: q = m·p + t.
+#[derive(Clone, Copy, Debug)]
+struct Shift {
+    m: (f32, f32),
+    t: (f32, f32),
+}
+
+impl Shift {
+    const NONE: Shift = Shift { m: (1.0, 0.0), t: (0.0, 0.0) };
+
+    fn apply(&self, x: f32, y: f32) -> (f32, f32) {
+        (self.m.0 * x - self.m.1 * y + self.t.0, self.m.1 * x + self.m.0 * y + self.t.1)
+    }
+    fn zoom(&self) -> f32 {
+        self.m.0.hypot(self.m.1)
+    }
+    fn inverse(&self) -> Shift {
+        let n = self.zoom().powi(2);
+        let back = Shift { m: (self.m.0 / n, -self.m.1 / n), t: (0.0, 0.0) };
+        let (x, y) = back.apply(self.t.0, self.t.1);
+        Shift { t: (-x, -y), ..back }
+    }
+}
+
+/// Quanto due foto mostrano la stessa scena.
+pub struct Likeness {
+    /// Quanti punti si corrispondono con un unico spostamento, rotazione e zoom.
+    /// Foto diverse restano di solito sotto 10, scatti quasi uguali superano 100.
+    pub points: u32,
+    shift: Shift,
+}
+
+pub fn compare(a: &Features, b: &Features) -> Likeness {
+    let (n, shift) = consensus(&matches(&a.points, &b.points));
     // Cielo, nebbia, muri: pochi punti, ma se tutta l'immagine coincide è la stessa foto.
-    if flat { n.max(100) } else { n }
+    if n < 100 && nearly_equal(a, b) {
+        return Likeness { points: 100, shift: if n < 16 { Shift::NONE } else { shift } };
+    }
+    Likeness { points: n, shift }
+}
+
+impl Likeness {
+    /// Parte dell'immagine, da 0 a 1, che resta uguale una volta sovrapposte le due foto.
+    /// I punti in comune possono stare tutti sullo sfondo: qui contano anche le persone davanti
+    /// e quello che è uscito dall'inquadratura.
+    pub fn overlap(&self, a: &Features, b: &Features) -> f32 {
+        if !(0.85..=1.18).contains(&self.shift.zoom()) {
+            return 0.0;
+        }
+        // Se una delle due è un ritaglio dell'altra, basta che il ritaglio si ritrovi intero.
+        agreement(&a.small, &b.small, self.shift).max(agreement(&b.small, &a.small, self.shift.inverse()))
+    }
+}
+
+fn agreement(a: &GrayImage, b: &GrayImage, shift: Shift) -> f32 {
+    let (w, h) = (a.width() as i32, a.height() as i32);
+    let k = SHRINK as f32;
+    // Il centro di un pixel ridotto, in pixel della miniatura.
+    let up = |v: i32| (v as f32 + 0.5) * k - 0.5;
+    let down = |v: f32| (v + 0.5) / k - 0.5;
+    let sample = |x: f32, y: f32| -> Option<f32> {
+        let (fx, fy) = (x.floor(), y.floor());
+        if fx < 0.0 || fy < 0.0 || fx + 1.0 >= b.width() as f32 || fy + 1.0 >= b.height() as f32 {
+            return None;
+        }
+        let at = |dx: u32, dy: u32| b.get_pixel(fx as u32 + dx, fy as u32 + dy)[0] as f32;
+        let (u, v) = (x - fx, y - fy);
+        Some((at(0, 0) * (1.0 - u) + at(1, 0) * u) * (1.0 - v) + (at(0, 1) * (1.0 - u) + at(1, 1) * u) * v)
+    };
+    let (mut same, mut total) = (0u32, 0u32);
+    for zy in 0..h / ZONE {
+        for zx in 0..w / ZONE {
+            let (mut best, mut detail) = (None::<f32>, 0f32);
+            for dy in -SEARCH..=SEARCH {
+                for dx in -SEARCH..=SEARCH {
+                    let mut pairs = Vec::with_capacity((ZONE * ZONE) as usize);
+                    for y in zy * ZONE..(zy + 1) * ZONE {
+                        for x in zx * ZONE..(zx + 1) * ZONE {
+                            let (qx, qy) = shift.apply(up(x), up(y));
+                            if let Some(v) = sample(down(qx) + dx as f32, down(qy) + dy as f32) {
+                                pairs.push((a.get_pixel(x as u32, y as u32)[0] as f32, v));
+                            }
+                        }
+                    }
+                    if pairs.len() * 2 < (ZONE * ZONE) as usize {
+                        continue;
+                    }
+                    let (r, contrast) = correlation(&pairs);
+                    best = Some(best.map_or(r, |b| b.max(r)));
+                    detail = detail.max(contrast);
+                }
+            }
+            match best {
+                // Una zona liscia in tutte e due, come il cielo, non dice nulla.
+                Some(_) if detail < 5.0 => {}
+                Some(r) => {
+                    total += 1;
+                    same += (r > 0.7) as u32;
+                }
+                None => total += 1,
+            }
+        }
+    }
+    if total == 0 { 1.0 } else { same as f32 / total as f32 }
+}
+
+/// Correlazione tra due zone, che non risente della luce diversa, e il contrasto della più dettagliata.
+fn correlation(pairs: &[(f32, f32)]) -> (f32, f32) {
+    let n = pairs.len() as f32;
+    let (ma, mb) = (pairs.iter().map(|p| p.0).sum::<f32>() / n, pairs.iter().map(|p| p.1).sum::<f32>() / n);
+    let (mut ab, mut aa, mut bb) = (0.0, 0.0, 0.0);
+    for (x, y) in pairs {
+        let (x, y) = (x - ma, y - mb);
+        ab += x * y;
+        aa += x * x;
+        bb += y * y;
+    }
+    (ab / (aa * bb).sqrt().max(1e-3), (aa.max(bb) / n).sqrt())
 }
 
 fn matches<'a>(a: &'a [Point], b: &'a [Point]) -> Vec<(&'a Point, &'a Point)> {
@@ -271,12 +390,12 @@ fn nearest<'a>(a: &'a [Point], b: &'a [Point]) -> Vec<(&'a Point, &'a Point)> {
     out
 }
 
-fn consensus(pairs: &[(&Point, &Point)]) -> u32 {
+fn consensus(pairs: &[(&Point, &Point)]) -> (u32, Shift) {
     if pairs.len() < 6 {
-        return 0;
+        return (0, Shift::NONE);
     }
     let mut rng = Rng(0x2545_F491_4F6C_DD1D);
-    let mut best = 0;
+    let mut best = (0, Shift::NONE);
     for _ in 0..400 {
         let (i, j) = (rng.below(pairs.len()), rng.below(pairs.len()));
         let ((p1, q1), (p2, q2)) = (pairs[i], pairs[j]);
@@ -286,24 +405,26 @@ fn consensus(pairs: &[(&Point, &Point)]) -> u32 {
             continue;
         }
         let (ex, ey) = (q2.x - q1.x, q2.y - q1.y);
-        // Similitudine come moltiplicazione tra numeri complessi: q = m·p + t.
         let (mr, mi) = ((ex * dx + ey * dy) / len, (ey * dx - ex * dy) / len);
         let zoom = mr.hypot(mi);
         if !(0.33..=3.0).contains(&zoom) {
             continue;
         }
         let (tx, ty) = (q1.x - (mr * p1.x - mi * p1.y), q1.y - (mi * p1.x + mr * p1.y));
+        let shift = Shift { m: (mr, mi), t: (tx, ty) };
         let ok = |p: &Point, q: &Point| {
-            let (x, y) = (mr * p.x - mi * p.y + tx - q.x, mi * p.x + mr * p.y + ty - q.y);
-            x * x + y * y <= TOLERANCE * TOLERANCE
+            let (x, y) = shift.apply(p.x, p.y);
+            (x - q.x).powi(2) + (y - q.y).powi(2) <= TOLERANCE * TOLERANCE
         };
         // Molti punti di una foto finiti sullo stesso punto dell'altra contano una volta sola.
         let mut hit: Vec<(u32, u32)> =
             pairs.iter().filter(|(p, q)| ok(p, q)).map(|(_, q)| (q.x as u32 / 3, q.y as u32 / 3)).collect();
-        if hit.len() as u32 > best {
+        if hit.len() as u32 > best.0 {
             hit.sort_unstable();
             hit.dedup();
-            best = best.max(hit.len() as u32);
+            if hit.len() as u32 > best.0 {
+                best = (hit.len() as u32, shift);
+            }
         }
     }
     best
@@ -361,7 +482,7 @@ mod tests {
         let zoomed = feats(&imageops::crop_imm(&s, 140, 100, 400, 300).to_image());
         let darker = feats(&imageops::brighten(&imageops::crop_imm(&s, 40, 30, 600, 450).to_image(), -35));
         for (name, f) in [("spostata", shifted), ("ingrandita", zoomed), ("più scura", darker)] {
-            let n = similarity(&base, &f);
+            let n = compare(&base, &f).points;
             assert!(n >= 40, "{name}: {n}");
         }
     }
@@ -371,7 +492,7 @@ mod tests {
         let all: Vec<_> = (1..12).map(|i| feats(&scene(i))).collect();
         for i in 0..all.len() {
             for j in 0..i {
-                let n = similarity(&all[i], &all[j]);
+                let n = compare(&all[i], &all[j]).points;
                 assert!(n < 12, "{i} e {j}: {n}");
             }
         }
@@ -381,6 +502,6 @@ mod tests {
     fn uniform_images_do_not_match_by_chance() {
         let a = RgbImage::from_pixel(360, 270, Rgb([200, 200, 200]));
         let b = RgbImage::from_pixel(360, 270, Rgb([205, 205, 205]));
-        assert_eq!(similarity(&feats(&a), &feats(&b)), 0);
+        assert_eq!(compare(&feats(&a), &feats(&b)).points, 0);
     }
 }

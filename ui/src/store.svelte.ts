@@ -36,8 +36,10 @@ class Store {
     level: "normal",
     undated: false,
     ...JSON.parse(localStorage.getItem("unmess") ?? "{}"),
+    // Dimenticare le scelte vale per una ricerca sola.
+    remember: true,
   });
-  #unmessIds: number[] = [];
+  unmessIds: number[] = [];
   /** Operazione lunga in corso, con il testo da mostrare. */
   task = $state<string | null>(null);
   progress = $state.raw<Progress | null>(null);
@@ -119,12 +121,13 @@ class Store {
     this.view = "plan";
   }
 
-  /** Cerca copie e foto simili. Senza `ids` ripete l'ultima ricerca con le opzioni attuali. */
-  async runUnmess(ids?: number[]) {
-    if (ids) this.#unmessIds = ids;
-    localStorage.setItem("unmess", JSON.stringify(this.unmessOptions));
-    const r = await this.run("Cerco le foto simili", () => api.unmess(this.#unmessIds, { ...this.unmessOptions }));
+  /** Cerca copie e foto simili. Senza `ids` ripete la ricerca sulle stesse foto. */
+  async runUnmess(options: UnmessOptions, ids = this.unmessIds) {
+    const r = await this.run("Cerco le foto simili", () => api.unmess(ids, options));
     if (!r || r.cancelled) return;
+    this.unmessIds = ids;
+    this.unmessOptions = { ...options, remember: true };
+    localStorage.setItem("unmess", JSON.stringify(this.unmessOptions));
     this.toast = null;
     this.unmess = r;
     this.view = "unmess";

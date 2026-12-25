@@ -1,4 +1,5 @@
 use crate::App;
+use demess_core::choices::{self, Choice};
 use demess_core::convert::{self, ConvertReport};
 use demess_core::library::{AlbumInfo, FileRec, Library, ScanReport};
 use demess_core::ops::{self, ApplyReport, Assignment, CreatedAlbum, DiscardReport, HistoryEntry, Mode, UndoReport};
@@ -170,6 +171,12 @@ pub fn discard_plan(app: AppHandle) {
 pub async fn move_to_album(app: AppHandle, ids: Vec<i64>, album: String) -> Res<ApplyReport> {
     let lib = library(&app)?;
     long(app, move |_, task| ops::move_to_album(&lib, &ids, &album, task)).await
+}
+
+/// Ricorda le scelte fatte in Unmess, per le ricerche successive.
+#[tauri::command]
+pub fn remember_choices(app: AppHandle, choices: Vec<Choice>) -> Res<()> {
+    choices::remember(&*library(&app)?, &choices).map_err(msg)
 }
 
 /// Cerca copie e foto simili tra quelle indicate. Non cambia nulla sul disco.
