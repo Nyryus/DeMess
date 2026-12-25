@@ -156,7 +156,10 @@ impl Library {
              CREATE TABLE IF NOT EXISTS ops(id INTEGER PRIMARY KEY, batch INTEGER NOT NULL, kind TEXT NOT NULL,
                 src TEXT NOT NULL, dst TEXT NOT NULL, hash TEXT, done INTEGER NOT NULL DEFAULT 0);
              CREATE INDEX IF NOT EXISTS ops_batch ON ops(batch);
-             CREATE TABLE IF NOT EXISTS prints(hash TEXT PRIMARY KEY, data BLOB NOT NULL) WITHOUT ROWID;",
+             CREATE TABLE IF NOT EXISTS prints(hash TEXT PRIMARY KEY, data BLOB NOT NULL) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS choices(review INTEGER NOT NULL, hash TEXT NOT NULL, copies INTEGER NOT NULL,
+                PRIMARY KEY(review, hash)) WITHOUT ROWID;
+             CREATE INDEX IF NOT EXISTS choices_hash ON choices(hash);",
         )?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version != INDEX_VERSION {
@@ -414,7 +417,7 @@ impl Library {
         Ok(jpeg)
     }
 
-    /// Dopo una conversione la foto si vede uguale: miniatura e impronta passano al file nuovo.
+    /// Dopo una conversione la foto si vede uguale: miniatura, impronta e scelte di Unmess passano al file nuovo.
     pub(crate) fn inherit_thumbnail(&self, from: &str, to: &str) -> Result<()> {
         if from.len() < 2 || to.len() < 2 {
             return Ok(());
@@ -426,6 +429,7 @@ impl Library {
         }
         let db = self.db.lock().unwrap();
         db.execute("INSERT OR IGNORE INTO prints(hash, data) SELECT ?2, data FROM prints WHERE hash=?1", [from, to])?;
+        db.execute("INSERT OR IGNORE INTO choices(review, hash, copies) SELECT review, ?2, copies FROM choices WHERE hash=?1", [from, to])?;
         Ok(())
     }
 

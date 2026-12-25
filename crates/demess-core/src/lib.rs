@@ -1,6 +1,7 @@
 //! Motore di DeMess: indicizza una cartella di foto, propone gli album e sposta i file.
 //! Non sa nulla dell'interfaccia.
 
+pub mod choices;
 mod codec;
 pub mod convert;
 pub mod features;

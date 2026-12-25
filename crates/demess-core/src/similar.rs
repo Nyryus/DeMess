@@ -1,5 +1,6 @@
 //! Unmess: trova le foto quasi uguali e suggerisce quale tenere.
 
+use crate::choices::{self, Memory, Prior};
 use crate::features::{self, Features};
 use crate::images;
 use crate::library::{FileRec, Library};
@@ -34,6 +35,18 @@ impl Level {
         };
         if seconds <= 10 { (n * 6 / 10).max(8) } else { n }
     }
+
+    fn alike(self, a: &Features, b: &Features, needed: u32) -> bool {
+        let l = features::compare(a, b);
+        // Lo stesso sfondo con le persone messe in un altro modo ha molti punti in comune, ma si
+        // sovrappone per il 60% o meno; gli scatti di una raffica per più del 90%.
+        l.points >= needed && (self != Level::Strict || l.overlap(a, b) >= 0.85)
+    }
+
+    /// Con quante foto del gruppo, su dieci, bisogna andare d'accordo per entrarci.
+    fn quorum(self) -> usize {
+        if self == Level::Strict { 8 } else { 5 }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -44,6 +57,8 @@ pub struct Options {
     /// Confronta anche le foto senza data affidabile, con le altre dello stesso album.
     #[serde(default)]
     pub undated: bool,
+    /// Tiene conto delle scelte già fatte. Se no, le dimentica tutte.
+    pub remember: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -61,6 +76,8 @@ pub struct Shot {
     pub others: Vec<FileRec>,
     /// Perché è una buona scelta, o cosa la penalizza.
     pub notes: Vec<String>,
+    /// Proposta di partenza: scartarla.
+    pub drop: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,6 +96,8 @@ pub struct Unmess {
     /// Foto senza una data di scatto affidabile: se non richiesto, solo le loro copie esatte.
     pub undated: usize,
     pub unreadable: usize,
+    /// Gruppi non mostrati perché si era già scelto di tenere tutte le loro foto.
+    pub settled: usize,
     pub cancelled: bool,
 }
 
@@ -128,7 +147,9 @@ fn live(photo: &FileRec, video: &FileRec) -> bool {
     }
 }
 
+/// Cerca copie e foto simili. Sul disco non cambia nulla.
 pub fn find(lib: &Library, ids: &[i64], options: Options, task: &Task) -> Result<Unmess> {
+    let memory = if options.remember { Memory::load(lib)? } else { Memory::default() };
     let units = units(lib, ids);
     let mut out = Unmess { compared: units.len(), ..Default::default() };
 
@@ -163,15 +184,21 @@ pub fn find(lib: &Library, ids: &[i64], options: Options, task: &Task) -> Result
         }
         chains.extend(by_album.into_values());
     }
-    let similar = similar(lib, &units, chains, options, &mut out.unreadable, task);
+    let mut similar = similar(lib, &units, chains, options, &mut out.unreadable, task);
+    let found = copies.len() + similar.len();
+    similar.retain(|s| !memory.settled(&s.iter().map(|i| units[*i].main.hash.as_str()).collect::<Vec<_>>()));
 
     let total: u64 = similar.iter().map(|s| s.len() as u64).sum();
     let done = AtomicU64::new(0);
-    let shot = |i: usize| Shot { file: units[i].main.clone(), others: units[i].others.clone(), notes: vec![] };
+    let shot = |i: usize| Shot { file: units[i].main.clone(), others: units[i].others.clone(), notes: vec![], drop: false };
     out.sets = copies
         .iter()
         .zip(&bests)
-        .map(|(c, best)| Set { kind: SetKind::Copies, shots: c.iter().map(|i| shot(*i)).collect(), best: *best })
+        .filter(|(c, _)| !memory.settled_copies(&units[c[0]].main.hash, c.len()))
+        .map(|(c, best)| {
+            let shots = c.iter().enumerate().map(|(k, i)| Shot { drop: k != *best, ..shot(*i) }).collect();
+            Set { kind: SetKind::Copies, shots, best: *best }
+        })
         .collect();
     out.sets.sort_by(|a, b| a.shots[0].file.rel.cmp(&b.shots[0].file.rel));
     let mut ranked: Vec<Set> = similar
@@ -188,7 +215,8 @@ pub fn find(lib: &Library, ids: &[i64], options: Options, task: &Task) -> Result
                 })
                 .collect();
             let mut shots: Vec<Shot> = s.iter().map(|i| shot(*i)).collect();
-            let best = rank(&mut shots, &quality);
+            let prior: Vec<_> = s.iter().map(|i| memory.prior(&units[*i].main.hash)).collect();
+            let best = rank(&mut shots, &quality, &prior);
             Set { kind: SetKind::Similar, shots, best }
         })
         .collect();
@@ -196,6 +224,11 @@ pub fn find(lib: &Library, ids: &[i64], options: Options, task: &Task) -> Result
     out.sets.extend(ranked);
     if task.cancelled() {
         return Ok(Unmess { cancelled: true, ..Default::default() });
+    }
+    out.settled = found - out.sets.len();
+    // Solo a ricerca finita: chi la interrompe non perde nulla.
+    if !options.remember {
+        choices::forget(lib)?;
     }
     Ok(out)
 }
@@ -308,12 +341,12 @@ fn similar(
                                 (Some(x), Some(y)) => options.level.needed(y - x),
                                 _ => 40,
                             };
-                            Some((i, !task.cancelled() && features::similarity(a, b) >= needed))
+                            Some((i, !task.cancelled() && options.level.alike(a, b, needed)))
                         })
                         .collect()
                 })
                 .collect();
-            cluster(&links).into_iter().map(|g| g.into_iter().map(|k| chain[k].1).collect::<Vec<_>>()).collect::<Vec<_>>()
+            cluster(&links, options.level.quorum()).into_iter().map(|g| g.into_iter().map(|k| chain[k].1).collect::<Vec<_>>()).collect::<Vec<_>>()
         })
         .collect();
     *unreadable = bad.into_inner() as usize;
@@ -321,9 +354,9 @@ fn similar(
 }
 
 /// `links[j]` dice, per ogni foto precedente confrontata con `j`, se si somigliano.
-/// Una foto entra in un gruppo se somiglia ad almeno metà di quelle con cui è stata confrontata:
+/// Una foto entra in un gruppo se somiglia ad almeno `quorum` su dieci di quelle con cui è stata confrontata:
 /// altrimenti una panoramica fatta girando su sé stessi diventerebbe un gruppo unico.
-fn cluster(links: &[Vec<(usize, bool)>]) -> Vec<Vec<usize>> {
+fn cluster(links: &[Vec<(usize, bool)>], quorum: usize) -> Vec<Vec<usize>> {
     let mut groups: Vec<Vec<usize>> = vec![];
     let mut of: Vec<usize> = vec![];
     for (j, l) in links.iter().enumerate() {
@@ -335,7 +368,7 @@ fn cluster(links: &[Vec<(usize, bool)>]) -> Vec<Vec<usize>> {
         }
         let best = votes
             .into_iter()
-            .filter(|(_, (y, n))| *y > 0 && y * 2 >= *n)
+            .filter(|(_, (y, n))| *y > 0 && y * 10 >= *n * quorum)
             .max_by(|(ga, (ya, na)), (gb, (yb, nb))| (ya * nb).cmp(&(yb * na)).then(ya.cmp(yb)).then(ga.cmp(gb)));
         let g = best.map_or(groups.len(), |b| b.0);
         if g == groups.len() {
@@ -392,8 +425,9 @@ impl Quality {
     }
 }
 
-/// Sceglie la migliore e annota le differenze che si notano davvero.
-fn rank(shots: &mut [Shot], quality: &[Option<Quality>]) -> usize {
+/// Sceglie la migliore, annota le differenze che si notano davvero e propone cosa scartare.
+/// Le scelte già fatte valgono più della qualità.
+fn rank(shots: &mut [Shot], quality: &[Option<Quality>], prior: &[Option<Prior>]) -> usize {
     let known = || quality.iter().flatten();
     let max = |f: fn(&Quality) -> f64| known().map(f).fold(0.0, f64::max);
     let min = |f: fn(&Quality) -> f64| known().map(f).fold(f64::MAX, f64::min);
@@ -406,7 +440,15 @@ fn rank(shots: &mut [Shot], quality: &[Option<Quality>]) -> usize {
         part(q.sharpness, sharp) + 0.5 * part(q.pixels, large).sqrt() - 2.0 * (q.clipped - clean)
             + if rated.is_some() && q.rating == rated { 1.0 } else { 0.0 }
     };
-    for (s, q) in shots.iter_mut().zip(quality) {
+    // Se erano state scartate tutte e sono ancora qui, sono tornate dal Cestino: si ricomincia.
+    let restored = prior.iter().all(|p| *p == Some(Prior::Dropped));
+    let refused = |i: usize| !restored && prior[i] == Some(Prior::Dropped);
+    for ((s, q), p) in shots.iter_mut().zip(quality).zip(prior) {
+        match p {
+            Some(Prior::Kept) => s.notes.push("Già tenuta".into()),
+            Some(Prior::Dropped) if !restored => s.notes.push("Già scartata".into()),
+            _ => {}
+        }
         let Some(q) = q else {
             s.notes.push("Qualità non misurabile".into());
             continue;
@@ -434,7 +476,12 @@ fn rank(shots: &mut [Shot], quality: &[Option<Quality>]) -> usize {
     }
     let scores = quality.iter().map(|q| q.as_ref().map_or(f64::MIN, score));
     // A parità vince la prima scattata.
-    scores.enumerate().fold((0, f64::MIN), |b, (i, s)| if s > b.1 { (i, s) } else { b }).0
+    let open = scores.enumerate().filter(|(i, _)| !refused(*i));
+    let best = open.fold(None, |b: Option<(usize, f64)>, x| if b.is_none_or(|b| x.1 > b.1) { Some(x) } else { b }).map_or(0, |b| b.0);
+    for (i, s) in shots.iter_mut().enumerate() {
+        s.drop = i != best && prior[i] != Some(Prior::Kept);
+    }
+    best
 }
 
 #[cfg(test)]
@@ -445,12 +492,12 @@ mod tests {
     fn a_slow_pan_is_not_one_group() {
         // Ogni foto somiglia solo alla precedente.
         let links: Vec<Vec<(usize, bool)>> = (0..6).map(|j| (0..j).map(|i| (i, j - i == 1)).collect()).collect();
-        assert_eq!(cluster(&links).iter().map(Vec::len).max(), Some(3));
+        assert_eq!(cluster(&links, 5).iter().map(Vec::len).max(), Some(3));
     }
 
     #[test]
     fn alternating_subjects_are_separated() {
         let links: Vec<Vec<(usize, bool)>> = (0..6).map(|j| (0..j).map(|i| (i, (j - i) % 2 == 0)).collect()).collect();
-        assert_eq!(cluster(&links), [vec![0, 2, 4], vec![1, 3, 5]]);
+        assert_eq!(cluster(&links, 5), [vec![0, 2, 4], vec![1, 3, 5]]);
     }
 }

@@ -17,6 +17,7 @@
     focused,
     zoom = $bindable(),
     ontoggle,
+    ondismiss,
     onfocus,
   }: {
     shot: Shot;
@@ -27,6 +28,7 @@
     focused: boolean;
     zoom: Zoom;
     ontoggle: () => void;
+    ondismiss: () => void;
     onfocus: () => void;
   } = $props();
 
@@ -92,7 +94,8 @@
   }
 </script>
 
-<figure class={{ focused, dropped }}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<figure class={{ focused, dropped }} oncontextmenu={(e) => { e.preventDefault(); ondismiss(); }}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="view"

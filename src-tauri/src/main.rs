@@ -74,6 +74,7 @@ fn main() {
             commands::discard_plan,
             commands::move_to_album,
             commands::unmess,
+            commands::remember_choices,
             commands::discard,
             commands::convert,
             commands::create_album,
