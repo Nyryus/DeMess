@@ -1,7 +1,9 @@
-//! Ritocchi di inquadratura: rotazione, raddrizzamento e ritaglio. Il risultato è sempre un file nuovo.
+//! Ritocchi: rotazione, raddrizzamento e ritaglio, o quelli fatti in un altro programma.
+//! Il risultato è sempre un file nuovo.
 
 use crate::codec;
 use crate::convert::{carry_sidecars, same_facts};
+use crate::drafts;
 use crate::fsx;
 use crate::images;
 use crate::jxl::{self, Picture};
@@ -64,7 +66,7 @@ pub struct Proposal {
 const LOOK_SIDE: u32 = 1024;
 
 /// Il formato si può rileggere per intero e riscrivere?
-fn editable(f: &FileRec) -> bool {
+pub(crate) fn editable(f: &FileRec) -> bool {
     f.meta.kind == Kind::Photo && !f.meta.cloud_only && !meta::is_raw(Path::new(&f.name))
 }
 
@@ -198,16 +200,25 @@ fn turned(p: &Picture, turns: u8) -> Picture {
     Picture { width: nw as u32, height: nh as u32, data, ..p.clone() }
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Version {
+    Edit(Edit),
+    /// La copia di lavoro salvata da un altro programma, con l'impronta di quella che si è vista.
+    Draft(String),
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct Request {
     pub id: i64,
-    pub edit: Edit,
+    pub version: Version,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Saved {
-    /// La foto di partenza e quella nuova.
-    pub from: i64,
+    /// Posizione della richiesta.
+    pub request: usize,
+    /// La foto nuova.
     pub id: i64,
 }
 
@@ -239,8 +250,8 @@ pub fn save(lib: &Library, requests: &[Request], task: &Task) -> Result<RetouchR
             break;
         }
         match lib.get(r.id) {
-            Some(f) => match save_one(lib, batch, &f, r.edit, &mut report.errors) {
-                Ok(id) => report.saved.push(Saved { from: r.id, id }),
+            Some(f) => match save_one(lib, batch, &f, &r.version, &mut report.errors) {
+                Ok(id) => report.saved.push(Saved { request: i, id }),
                 Err(e) => report.errors.push(format!("{}: {e:#}", f.rel)),
             },
             None => report.errors.push("una foto non è più nella libreria".into()),
@@ -258,9 +269,11 @@ pub fn save(lib: &Library, requests: &[Request], task: &Task) -> Result<RetouchR
     Ok(report)
 }
 
-fn save_one(lib: &Library, batch: i64, f: &FileRec, edit: Edit, notes: &mut Vec<String>) -> Result<i64> {
-    if ![edit.angle, edit.x, edit.y, edit.w, edit.h].iter().all(|v| v.is_finite()) || edit.w <= 0.0 || edit.h <= 0.0 {
-        bail!("ritaglio non valido");
+fn save_one(lib: &Library, batch: i64, f: &FileRec, version: &Version, notes: &mut Vec<String>) -> Result<i64> {
+    if let Version::Edit(e) = version {
+        if ![e.angle, e.x, e.y, e.w, e.h].iter().all(|v| v.is_finite()) || e.w <= 0.0 || e.h <= 0.0 {
+            bail!("ritaglio non valido");
+        }
     }
     if !editable(f) {
         bail!("questo formato non si può ritoccare");
@@ -272,7 +285,18 @@ fn save_one(lib: &Library, batch: i64, f: &FileRec, edit: Edit, notes: &mut Vec<
     }
     let thumb = || Ok(image::load_from_memory(&lib.thumbnail(&src, &f.hash, &f.meta)?)?);
     let loaded = codec::load(&src, f.meta.orientation, &thumb)?;
-    let mut picture = apply(&loaded.picture, edit);
+    let mut picture = match version {
+        Version::Edit(edit) => apply(&loaded.picture, *edit),
+        Version::Draft(seen) => {
+            let (path, hash, m) = drafts::get(lib, f.id).context("la versione ritoccata non c'è più")?;
+            if hash != *seen {
+                bail!("la versione ritoccata è cambiata nel frattempo");
+            }
+            // L'altro programma può aver perso data e luogo: si riprendono dall'originale.
+            let draft = codec::load(&path, m.orientation, &|| bail!("formato inatteso"))?.picture;
+            Picture { exif: loaded.picture.exif.clone(), xmp: loaded.picture.xmp.clone(), ..draft }
+        }
+    };
     drop(loaded);
     codec::reframe_metadata(&mut picture, &f.meta);
     // Si resta nel formato di partenza quando si può, senza perdere nulla se lui non perdeva nulla.
@@ -317,6 +341,9 @@ fn save_one(lib: &Library, batch: i64, f: &FileRec, edit: Edit, notes: &mut Vec<
     let (m, hash) = examine(&found, &sidecars)?;
     let rel = if f.album.is_empty() { name } else { format!("{}/{name}", f.album) };
     lib.store(vec![(rel.clone(), found.md.len(), mtime_ms(&found.md), hash, m)])?;
+    if matches!(version, Version::Draft(_)) {
+        drafts::remove(lib, f);
+    }
     lib.list(Some(&f.album)).into_iter().find(|x| x.rel == rel).map(|x| x.id).context("la foto salvata non è nell'indice")
 }
 

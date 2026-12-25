@@ -1,7 +1,7 @@
 //! Serve miniature e anteprime all'interfaccia: `/thumb/lib/12`, `/preview/plan/3`, `/full/lib/12`.
 
 use crate::App;
-use demess_core::images;
+use demess_core::{drafts, images};
 use tauri::http::{Response, StatusCode};
 
 pub fn respond(app: &App, path: &str) -> Response<Vec<u8>> {
@@ -28,6 +28,8 @@ fn load(app: &App, path: &str) -> Option<Vec<u8>> {
             let f = lib.get(id.parse().ok()?)?;
             (lib.abs(&f.rel), f.hash, f.meta)
         }
+        // La versione ritoccata in Microsoft Foto, non ancora aggiunta alla libreria.
+        "draft" => drafts::get(&lib, id.parse().ok()?)?,
         "plan" => {
             let plan = app.plan.read().unwrap().clone()?;
             let i = plan.items.get(id.parse::<usize>().ok()?)?;

@@ -18,6 +18,7 @@ export { default as IconDate } from "@lucide/svelte/icons/calendar";
 export { default as IconDescending } from "@lucide/svelte/icons/arrow-down";
 export { default as IconDone } from "@lucide/svelte/icons/circle-check";
 export { default as IconExternal } from "@lucide/svelte/icons/external-link";
+export { default as IconEditor } from "@lucide/svelte/icons/wand-sparkles";
 export { default as IconFile } from "@lucide/svelte/icons/file-image";
 export { default as IconFilter } from "@lucide/svelte/icons/sliders-horizontal";
 export { default as IconFinish } from "@lucide/svelte/icons/list-checks";

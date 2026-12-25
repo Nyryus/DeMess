@@ -1,4 +1,7 @@
-import type { Edit } from "./api";
+import type { Draft, Edit } from "./api";
+
+/** Una versione ritoccata di una foto: nata da `edit`, oppure salvata da Microsoft Foto. */
+export type Version = { edit: Edit; draft?: Draft };
 
 export const NO_EDIT: Edit = { turns: 0, angle: 0, x: 0.5, y: 0.5, w: 1, h: 1 };
 
@@ -21,7 +24,8 @@ export function transform(e: Edit, size: { w: number; h: number }, k: number) {
 }
 
 /** Cosa cambia rispetto all'originale, in parole. */
-export function describe(e: Edit) {
+export function describe({ edit: e, draft }: Version) {
+  if (draft) return ["Ritoccata in Microsoft Foto"];
   const out = [];
   if (e.turns) out.push(`Girata di ${e.turns === 3 ? "90° a sinistra" : `${e.turns * 90}°`}`);
   if (Math.abs(e.angle) >= 0.05) out.push(`Raddrizzata di ${Math.abs(e.angle).toFixed(1).replace(".", ",")}°`);

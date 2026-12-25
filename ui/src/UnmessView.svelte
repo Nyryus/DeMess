@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, photoUrl, type Edit, type Photo, type RetouchReport, type SimilarSet, type Unmess } from "./api";
+  import { api, photoUrl, type Draft, type Edit, type Photo, type RetouchReport, type SimilarSet, type Unmess } from "./api";
   import ComparePane, { type Zoom } from "./ComparePane.svelte";
-  import { describe, NO_EDIT } from "./edit";
+  import { describe, NO_EDIT, type Version } from "./edit";
   import { count, fmtNum, fmtRange, fmtSize } from "./format";
   import { IconBack, IconFilter, IconFinish, IconKeep, IconKeepAll, IconTrash, IconX } from "./icons";
   import RetouchDialog from "./RetouchDialog.svelte";
@@ -19,16 +19,19 @@
   const sets = result.sets;
   const suggested = (s: SimilarSet) => new Set([...s.shots.keys()].filter((i) => s.shots[i].drop));
 
-  /** Le versioni ritoccate di un gruppo, per posizione della foto da cui partono. */
-  type Retouch = { edit: Edit; notes: string[]; suggested: boolean };
+  /**
+   * Le versioni ritoccate di un gruppo. Ogni foto ne può avere due: una ritagliata in DeMess, con la posizione
+   * della foto più il numero di foto del gruppo, e una salvata da Microsoft Foto, più avanti di altrettanto.
+   */
+  type Retouch = Version & { notes: string[]; suggested: boolean };
   let retouched = $state.raw(
-    sets.map((s) => new Map<number, Retouch>(s.proposal ? [[s.proposal.shot, { ...s.proposal, suggested: true }]] : [])),
+    sets.map((s) => new Map<number, Retouch>(s.proposal ? [[s.shots.length + s.proposal.shot, { ...s.proposal, suggested: true }]] : [])),
   );
   /** Quelle da salvare. */
   let add = $state.raw(sets.map(() => new Set<number>()));
-  /** Nella vista una versione ritoccata ha la posizione della sua foto più il numero di foto del gruppo. */
   const isRetouch = (i: number) => i >= set!.shots.length;
   const shotOf = (i: number) => i % set!.shots.length;
+  const draftOf = (shot: number, g = current) => 2 * sets[g].shots.length + shot;
 
   /** Per ogni gruppo, le posizioni delle foto da scartare. Conta solo se il gruppo è confermato. */
   let drop = $state.raw(sets.map(suggested));
@@ -45,8 +48,8 @@
     if (!set) return [];
     const n = set.shots.length;
     const all = set.shots.flatMap((s, i) => {
-      const r = retouched[current].get(i);
-      return r ? [{ s, i, r: undefined }, { s, i: n + i, r }] : [{ s, i, r: undefined }];
+      const versions = [n + i, 2 * n + i].map((i) => ({ s, i, r: retouched[current].get(i) }));
+      return [{ s, i, r: undefined }, ...versions.filter((v) => v.r)];
     });
     return all.filter((x) => !gone[current].has(x.i));
   });
@@ -62,7 +65,7 @@
   });
   /** Le versioni ritoccate da salvare, nei gruppi confermati. */
   const saves = $derived(
-    sets.flatMap((s, g) => (confirmed[g] ? [...add[g]].map((i) => ({ g, i, photo: s.shots[i].file, edit: retouched[g].get(i)!.edit })) : [])),
+    sets.flatMap((s, g) => (confirmed[g] ? [...add[g]].map((i) => ({ g, i, photo: s.shots[i % s.shots.length].file, version: retouched[g].get(i)! })) : [])),
   );
   const bytes = $derived(discarded.reduce((n, f) => n + f.size, 0));
 
@@ -105,25 +108,25 @@
     if (!shown.some((x) => x.i === i)) return;
     focus = i;
     if (isRetouch(i)) {
-      setAdd(shotOf(i), !add[current].has(shotOf(i)));
+      setAdd(i, !add[current].has(i));
       return;
     }
     const next = new Set(drop[current]);
     if (!next.delete(i)) next.add(i);
     setDrop(next);
   }
-  function setAdd(shot: number, on: boolean) {
-    const next = new Set(add[current]);
-    if (on) next.add(shot);
-    else next.delete(shot);
-    add = add.map((a, g) => (g === current ? next : a));
+  function setAdd(i: number, on: boolean, group = current) {
+    const next = new Set(add[group]);
+    if (on) next.add(i);
+    else next.delete(i);
+    add = add.map((a, g) => (g === group ? next : a));
   }
   /** Tiene solo questa foto, o solo questa versione ritoccata. */
   function only(i: number) {
     setDrop(new Set([...set!.shots.keys()].filter((k) => k !== i)));
-    add = add.map((a, g) => (g === current ? new Set(isRetouch(i) ? [shotOf(i)] : []) : a));
+    add = add.map((a, g) => (g === current ? new Set(isRetouch(i) ? [i] : []) : a));
   }
-  const setGone = (next: Set<number>) => (gone = gone.map((g, i) => (i === current ? next : g)));
+  const setGone = (next: Set<number>, group = current) => (gone = gone.map((g, i) => (i === group ? next : g)));
 
   let advanced = 0;
   /** Scarta la foto e la toglie dalla vista. Se ne resta una sola si tiene quella e si va avanti. */
@@ -141,10 +144,10 @@
       return;
     }
     const next = new Set(drop[current]);
-    if (isRetouch(i)) setAdd(shotOf(i), false);
+    if (isRetouch(i)) setAdd(i, false);
     else next.add(i);
     // Tolta l'unica da tenere, sulle altre non si è ancora deciso: restano tutte.
-    if (left.every((k) => (isRetouch(k) ? !add[current].has(shotOf(k)) : next.has(k)))) left.forEach((k) => next.delete(k));
+    if (left.every((k) => (isRetouch(k) ? !add[current].has(k) : next.has(k)))) left.forEach((k) => next.delete(k));
     drop = drop.map((d, g) => (g === current ? next : d));
     if (focus === i) focus = left[Math.min(at, left.length - 1)];
   }
@@ -169,13 +172,69 @@
     const id = set!.shots.length + shot;
     const p = set!.proposal;
     const suggested = p?.shot === shot && JSON.stringify(p.edit) === JSON.stringify(edit);
-    const r = { edit, suggested, notes: suggested ? p.notes : describe(edit) };
-    retouched = retouched.map((m, g) => (g === current ? new Map(m).set(shot, r) : m));
-    const g = new Set(gone[current]);
-    g.delete(id);
-    setGone(g);
-    setAdd(shot, true);
+    put(current, id, { edit, suggested, notes: suggested ? p.notes : describe({ edit }) });
     focus = id;
+  }
+  /** Mette una versione ritoccata nel gruppo, già scelta. */
+  function put(group: number, i: number, r: Retouch) {
+    retouched = retouched.map((m, g) => (g === group ? new Map(m).set(i, r) : m));
+    const left = new Set(gone[group]);
+    left.delete(i);
+    setGone(left, group);
+    setAdd(i, true, group);
+  }
+
+  /** Le foto aperte in Microsoft Foto, per numero: dove stanno e l'ultimo salvataggio visto. */
+  let inPhotos = $state.raw(new Map<number, { g: number; shot: number; hash: string }>());
+  const waiting = (g: number, shot: number) => inPhotos.has(sets[g].shots[shot].file.id) && !retouched[g].has(draftOf(shot, g));
+  const unsaved = $derived([...inPhotos.values()].filter((o) => waiting(o.g, o.shot)).length);
+
+  /** Apre in Microsoft Foto una copia della foto o di una sua versione. Una già ritoccata lì si riprende com'è. */
+  async function editor(i: number) {
+    const [g, shot] = [current, shotOf(i)];
+    const id = sets[g].shots[shot].file.id;
+    const d = draftOf(shot, g);
+    // Tolta dalla vista, non interessa più: si ricomincia.
+    const restart = gone[g].has(d);
+    if (!(await store.openEditor(id, retouched[g].get(i)?.edit ?? NO_EDIT, restart))) return;
+    if (restart) forget(g, [d]);
+    inPhotos = new Map(inPhotos).set(id, { g, shot, hash: retouched[g].get(d)?.draft?.hash ?? "" });
+  }
+  function forget(group: number, versions: number[]) {
+    const without = (s: Set<number>) => new Set([...s].filter((i) => !versions.includes(i)));
+    retouched = retouched.map((m, g) => (g === group ? new Map([...m].filter(([i]) => !versions.includes(i))) : m));
+    add = add.map((a, g) => (g === group ? without(a) : a));
+    gone = gone.map((a, g) => (g === group ? without(a) : a));
+  }
+  function receive(g: number, shot: number, draft: Draft) {
+    const v = { edit: NO_EDIT, draft };
+    put(g, draftOf(shot, g), { ...v, suggested: false, notes: describe(v) });
+  }
+
+  let asking = false;
+  /** Guarda se Microsoft Foto ha salvato qualcosa di nuovo. */
+  async function poll() {
+    if (asking || store.task || !inPhotos.size) return;
+    asking = true;
+    try {
+      for (const d of await api.drafts([...inPhotos.keys()])) {
+        const o = inPhotos.get(d.id);
+        if (!o || o.hash === d.hash || store.task) continue;
+        inPhotos = new Map(inPhotos).set(d.id, { ...o, hash: d.hash });
+        receive(o.g, o.shot, d);
+        if (o.g === current) focus = draftOf(o.shot);
+        else store.notify(`Versione ritoccata aggiunta al gruppo ${o.g + 1}`);
+      }
+    } catch {
+      // Si riprova tra poco.
+    } finally {
+      asking = false;
+    }
+  }
+  /** Le versioni salvate da Foto in una ricerca precedente e mai aggiunte tornano nei loro gruppi. */
+  async function recover() {
+    const at = new Map(sets.flatMap((s, g) => (s.kind === "similar" ? s.shots.map((x, shot) => [x.file.id, { g, shot }] as const) : [])));
+    for (const d of await api.drafts([...at.keys()])) receive(at.get(d.id)!.g, at.get(d.id)!.shot, d);
   }
 
   /** Conferma i gruppi e ne ricorda le scelte, anche se poi si esce senza spostare nulla. */
@@ -225,9 +284,10 @@
       x: () => dismiss(focus),
       Delete: () => dismiss(focus),
       t: keepAll,
-      r: () => canRetouch(set.shots[shotOf(focus)].file) && (editing = shotOf(focus)),
+      r: () => canRetouch(set.shots[shotOf(focus)].file) && (store.canEdit ? editor(focus) : (editing = shotOf(focus))),
+      c: () => canRetouch(set.shots[shotOf(focus)].file) && (editing = shotOf(focus)),
       a: () => {
-        const r = shown.find((x) => x.r && shotOf(x.i) === shotOf(focus)) ?? shown.find((x) => x.r);
+        const r = shown.find((x) => x.r && x.i === focus) ?? shown.find((x) => x.r && shotOf(x.i) === shotOf(focus)) ?? shown.find((x) => x.r);
         if (r) toggle(r.i);
       },
       z: () => (zoom = zoom.z > 1 ? { z: 1, x: 0.5, y: 0.5 } : { ...zoom, z: 4 }),
@@ -245,34 +305,39 @@
     // Prima i file nuovi: se uno non riesce, nessun originale lascia il suo posto.
     if (saves.length) {
       const todo = saves;
-      saved = await store.retouch(todo.map((s) => ({ id: s.photo.id, edit: s.edit })));
+      saved = await store.retouch(todo.map(({ photo, version: v }) => ({ id: photo.id, version: v.draft ? { draft: v.draft.hash } : { edit: v.edit } })));
       if (!saved) return;
-      const made = new Map(saved.saved.map((s) => [s.from, s.id]));
-      const groups = [...new Set(todo.filter((s) => made.has(s.photo.id)).map((s) => s.g))];
+      const made = saved.saved.map((s) => ({ ...todo[s.request], id: s.id }));
+      const groups = [...new Set(made.map((s) => s.g))];
       // La versione nuova entra nel gruppo già deciso, altrimenti alla prossima ricerca lo riaprirebbe.
       await api
         .rememberChoices(groups.map((g) => {
           const at = (dropped: boolean) => sets[g].shots.filter((_, i) => drop[g].has(i) === dropped).map((s) => s.file.id);
-          const born = todo.filter((s) => s.g === g).flatMap((s) => made.get(s.photo.id) ?? []);
+          const born = made.filter((s) => s.g === g).map((s) => s.id);
           return { copies: false, kept: [...at(false), ...born], dropped: at(true) };
         }))
         .catch((e) => store.notify(`Scelta non ricordata: ${e}`, { error: true }));
       if (saved.errors.length || saved.cancelled) {
         // Quelle riuscite non vanno salvate due volte.
-        add = add.map((a, g) => new Set([...a].filter((i) => !made.has(sets[g].shots[i].file.id))));
+        groups.forEach((g) => forget(g, made.filter((s) => s.g === g).map((s) => s.i)));
         return;
       }
     }
     if (!ids.length || (await store.trash(ids, saved))) store.closeUnmess();
   }
-  onMount(() => (document.activeElement as HTMLElement | null)?.blur());
+  onMount(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    recover().catch(() => {});
+    const timer = setInterval(poll, 1000);
+    return () => clearInterval(timer);
+  });
 
   let filters = $state(false);
   // Cercando di nuovo si perderebbero gli scarti confermati ma non ancora spostati.
   const locked = $derived(!!store.task || discarded.length > 0 || saves.length > 0);
 </script>
 
-<svelte:window onkeydown={key} />
+<svelte:window onkeydown={key} onfocus={poll} />
 
 <!-- Dopo un clic la tastiera torna a comandare i gruppi, non l'ultimo pulsante premuto. -->
 <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -309,14 +374,15 @@
           {#if r}
             <RetouchPane
               photo={s.file}
-              edit={r.edit}
+              version={r}
               notes={r.notes}
               suggested={r.suggested}
-              added={add[current].has(shotOf(i))}
+              added={add[current].has(i)}
               focused={i === focus}
               ontoggle={() => toggle(i)}
               ondismiss={() => dismiss(i)}
-              onedit={() => { focus = i; editing = shotOf(i); }}
+              onedit={r.draft ? undefined : () => { focus = i; editing = shotOf(i); }}
+              oneditor={store.canEdit ? () => { focus = i; editor(i); } : undefined}
               onfocus={() => (focus = i)}
             />
           {:else}
@@ -332,6 +398,8 @@
               ontoggle={() => toggle(i)}
               onfocus={() => (focus = i)}
               onretouch={canRetouch(s.file) ? () => { focus = i; editing = i; } : undefined}
+              oneditor={store.canEdit && canRetouch(s.file) ? () => { focus = i; editor(i); } : undefined}
+              waiting={waiting(current, i)}
             />
           {/if}
         {/each}
@@ -339,9 +407,9 @@
       {#if gone[current].size}
         <div class="film">
           <span class="dim">Scartate</span>
-          {#each [...gone[current]].map((i) => ({ i, f: set.shots[shotOf(i)].file, r: isRetouch(i) ? retouched[current].get(shotOf(i)) : undefined })) as { i, f, r } (i)}
+          {#each [...gone[current]].map((i) => ({ i, f: set.shots[shotOf(i)].file, r: retouched[current].get(i) })) as { i, f, r } (i)}
             <button class="cell" onclick={() => restore(i)} title={`Rimetti ${f.name} tra le foto da scegliere`} aria-label={`Rimetti ${f.name}`}>
-              {#if r}<Retouched photo={f} edit={r.edit} size="thumb" />{:else}<Thumb origin="lib" id={f.id} hash={f.hash} name={f.name} meta={f.meta} />{/if}
+              {#if r}<Retouched photo={f} version={r} size="thumb" />{:else}<Thumb origin="lib" id={f.id} hash={f.hash} name={f.name} meta={f.meta} />{/if}
             </button>
           {/each}
         </div>
@@ -362,7 +430,7 @@
           <p>{saves.length === 1 ? "Questa versione ritoccata diventa un file nuovo" : "Queste versioni ritoccate diventano file nuovi"} accanto all'originale, con la stessa data e lo stesso luogo.</p>
           <ul>
             {#each saves as s (`${s.g}-${s.i}`)}
-              <li title={`${s.photo.rel}: ${describe(s.edit).join(", ")}`}><Retouched photo={s.photo} edit={s.edit} size="thumb" /></li>
+              <li title={`${s.photo.rel}: ${describe(s.version).join(", ")}`}><Retouched photo={s.photo} version={s.version} size="thumb" /></li>
             {/each}
           </ul>
         {/if}
@@ -380,6 +448,9 @@
         {/if}
       {:else}
         <p>Hai scelto di tenere tutto: non c'è niente da spostare.</p>
+      {/if}
+      {#if unsaved}
+        <p class="dim">{count(unsaved, "foto aperta in Microsoft Foto non è ancora stata salvata", "foto aperte in Microsoft Foto non sono ancora state salvate")}. Per aggiungere i ritocchi premi «Salva» in Foto prima di concludere.</p>
       {/if}
       {#if result.settled && sets.length}
         <p class="dim">{count(result.settled, "gruppo già deciso non è stato mostrato", "gruppi già decisi non sono stati mostrati")}.</p>
@@ -411,7 +482,7 @@
         <button class="push" onclick={confirmCopies}><IconKeepAll />Accetta per tutti i {fmtNum(copiesLeft)} gruppi di copie</button>
       {:else}
         <span class="keys dim">
-          <kbd>1</kbd>–<kbd>9</kbd> tieni o scarta <kbd>Clic destro</kbd> scarta subito <kbd>S</kbd> solo questa <kbd>R</kbd> ritocca {#if shown.some((x) => x.r)}<kbd>A</kbd> aggiungi {/if}<kbd>Z</kbd> zoom <kbd>Invio</kbd> continua
+          <kbd>1</kbd>–<kbd>9</kbd> tieni o scarta <kbd>Clic destro</kbd> scarta subito <kbd>S</kbd> solo questa <kbd>R</kbd> ritocca {#if store.canEdit}<kbd>C</kbd> ritaglia {/if}{#if shown.some((x) => x.r)}<kbd>A</kbd> aggiungi {/if}<kbd>Z</kbd> zoom <kbd>Invio</kbd> continua
         </span>
       {/if}
       <button class="end" onclick={() => open(sets.length)}><IconFinish />Concludi{discarded.length + saves.length ? ` (${fmtNum(discarded.length + saves.length)})` : ""}</button>
@@ -434,7 +505,7 @@
 {#if editing !== null && set}
   <RetouchDialog
     photo={set.shots[editing].file}
-    edit={retouched[current].get(editing)?.edit ?? NO_EDIT}
+    edit={retouched[current].get(set.shots.length + editing)?.edit ?? NO_EDIT}
     suggestion={set.proposal?.shot === editing ? set.proposal.edit : undefined}
     onclose={() => (editing = null)}
     onsave={saveEdit}

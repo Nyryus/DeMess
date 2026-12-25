@@ -4,9 +4,9 @@ mod common;
 
 use demess_core::choices::{self, Choice};
 use demess_core::library::Library;
-use demess_core::retouch::{self, Edit, Request};
+use demess_core::retouch::{self, Edit, Request, Version};
 use demess_core::similar::{self, Level, Options};
-use demess_core::{ops, Task};
+use demess_core::{drafts, ops, Task};
 use exif::experimental::Writer;
 use exif::{Context, Field, In, Tag, Value};
 use image::{imageops, Rgb, RgbImage};
@@ -77,8 +77,8 @@ fn a_retouched_photo_is_a_new_file_that_can_be_undone() {
 
     // Dritta è 600×800: metà larghezza e un quarto di altezza.
     let edit = Edit { x: 0.5, y: 0.5, w: 0.5, h: 0.25, ..Edit::NONE };
-    let broken = Request { id, edit: Edit { w: f64::NAN, ..edit } };
-    let r = retouch::save(&lib, &[Request { id, edit }, broken], &task()).unwrap();
+    let broken = Request { id, version: Version::Edit(Edit { w: f64::NAN, ..edit }) };
+    let r = retouch::save(&lib, &[Request { id, version: Version::Edit(edit) }, broken], &task()).unwrap();
     assert_eq!((r.saved.len(), r.errors.len()), (1, 1), "{:?}", r.errors);
     assert_eq!(fs::read(&a).unwrap(), original);
 
@@ -119,7 +119,7 @@ fn undo_never_removes_the_only_version_left() {
     let (root, lib) = open(&tmp);
     let id = lib.list(None)[0].id;
     let edit = Edit { turns: 1, angle: 2.0, ..Edit::NONE };
-    let r = retouch::save(&lib, &[Request { id, edit }], &task()).unwrap();
+    let r = retouch::save(&lib, &[Request { id, version: Version::Edit(edit) }], &task()).unwrap();
     let new = root.join("A/IMG_1 ritoccata.png");
     assert!(new.exists(), "{:?}", r.errors);
     fs::remove_file(&a).unwrap();
@@ -159,8 +159,82 @@ fn unmess_proposes_a_straightened_version_once() {
 
     let best = set.shots[set.best].file.id;
     let other = set.shots[1 - set.best].file.id;
-    let r = retouch::save(&lib, &[Request { id: best, edit: p.edit }], &task()).unwrap();
+    let r = retouch::save(&lib, &[Request { id: best, version: Version::Edit(p.edit) }], &task()).unwrap();
     choices::remember(&lib, &[Choice { copies: false, kept: vec![best, other, r.saved[0].id], dropped: vec![] }]).unwrap();
     let again = find(true);
     assert_eq!((again.sets.len(), again.settled), (0, 1), "la foto salvata non deve riaprire il gruppo");
+}
+
+/// Salva come Microsoft Foto: un file temporaneo che prende il posto di quello aperto, qui senza metadati.
+fn save_like_photos(file: &Path, img: &RgbImage) {
+    let tmp = file.with_extension("tmp.jpg");
+    img.save(&tmp).unwrap();
+    fs::rename(&tmp, file).unwrap();
+}
+
+#[test]
+fn a_version_from_another_program_becomes_a_new_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = tmp.path().join("foto/Mare/IMG_1.jpg");
+    phone_photo(&a);
+    let (root, lib) = open(&tmp);
+    let original = fs::read(&a).unwrap();
+    let old = lib.list(None)[0].clone();
+    let id = old.id;
+
+    let draft = drafts::prepare(&lib, id, Edit::NONE, false).unwrap();
+    assert!(!draft.starts_with(&root) && draft.file_name().unwrap() == "IMG_1 ritoccata.jpg");
+    assert_eq!(fs::read(&draft).unwrap(), original, "senza ritocchi di partenza la copia è identica");
+    assert!(drafts::list(&lib, &[id]).is_empty(), "non è ancora stata ritoccata");
+
+    let green = RgbImage::from_pixel(500, 400, Rgb([20, 160, 40]));
+    save_like_photos(&draft, &green);
+    let first = drafts::list(&lib, &[id]).remove(0);
+    assert_eq!((first.width, first.height), (500, 400));
+    // Riaprirla la riprende da dove era.
+    assert_eq!(drafts::prepare(&lib, id, Edit { turns: 1, ..Edit::NONE }, false).unwrap(), draft);
+    assert_eq!(drafts::list(&lib, &[id]), [first.clone()]);
+    save_like_photos(&draft, &RgbImage::from_pixel(400, 400, Rgb([20, 40, 160])));
+    let last = drafts::list(&lib, &[id]).remove(0);
+
+    let ask = |hash: &str| retouch::save(&lib, &[Request { id, version: Version::Draft(hash.into()) }], &task()).unwrap();
+    let r = ask(&first.hash);
+    assert_eq!((r.saved.len(), r.errors.len()), (0, 1), "si salva solo quello che si è visto");
+    let r = ask(&last.hash);
+    assert_eq!((r.saved.len(), r.saved[0].request), (1, 0), "{:?}", r.errors);
+    assert_eq!(fs::read(&a).unwrap(), original);
+    let new = lib.get(r.saved[0].id).unwrap();
+    assert_eq!((new.rel.as_str(), new.meta.width, new.meta.height, new.meta.orientation), ("Mare/IMG_1 ritoccata.jpg", 400, 400, 1));
+    assert_eq!((new.meta.taken, new.meta.camera, new.meta.rating), (old.meta.taken, old.meta.camera, Some(4)));
+    let px = image::open(root.join("Mare/IMG_1 ritoccata.jpg")).unwrap().into_rgb8()[(200, 200)];
+    assert!(px[2] > 150 && px[1] < 50, "{px:?}");
+    assert!(!draft.exists());
+    ops::undo(&lib, r.batch.unwrap(), &task()).unwrap();
+    assert!(a.exists() && lib.list(None).len() == 1);
+}
+
+#[test]
+fn a_working_copy_starts_from_the_proposal_and_can_start_over() {
+    let tmp = tempfile::tempdir().unwrap();
+    phone_photo(&tmp.path().join("foto/IMG_1.jpg"));
+    common::save(&common::scene(2, 0), &tmp.path().join("foto/IMG_2.bmp"));
+    let (_, lib) = open(&tmp);
+    let id = |n: &str| lib.list(None).iter().find(|f| f.name == n).unwrap().id;
+    let half = Edit { w: 0.5, h: 0.5, ..Edit::NONE };
+    let draft = drafts::prepare(&lib, id("IMG_1.jpg"), half, false).unwrap();
+    assert_eq!(image::image_dimensions(&draft).unwrap(), (300, 400));
+    save_like_photos(&draft, &RgbImage::new(50, 50));
+    let draft = drafts::prepare(&lib, id("IMG_1.jpg"), Edit::NONE, true).unwrap();
+    assert_eq!(image::image_dimensions(&draft).unwrap(), (800, 600));
+    assert!(drafts::list(&lib, &[id("IMG_1.jpg")]).is_empty());
+    let other = drafts::prepare(&lib, id("IMG_2.bmp"), Edit::NONE, false).unwrap();
+    assert_eq!(other.file_name().unwrap(), "IMG_2 ritoccata.png");
+
+    // Si tolgono solo quelle vecchie.
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 86_400);
+    for f in fs::read_dir(other.parent().unwrap()).unwrap() {
+        fs::File::options().write(true).open(f.unwrap().path()).unwrap().set_modified(old).unwrap();
+    }
+    drafts::purge(&lib);
+    assert!(draft.exists() && !other.exists());
 }

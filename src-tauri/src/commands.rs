@@ -1,6 +1,7 @@
 use crate::App;
 use demess_core::choices::{self, Choice};
 use demess_core::convert::{self, ConvertReport};
+use demess_core::drafts::{self, Draft};
 use demess_core::library::{AlbumInfo, FileRec, Library, ScanReport};
 use demess_core::ops::{self, ApplyReport, Assignment, CreatedAlbum, DiscardReport, HistoryEntry, Mode, UndoReport};
 use demess_core::plan::{self, Plan, Source};
@@ -86,6 +87,7 @@ pub async fn open_library(app: AppHandle, path: PathBuf) -> Res<PathBuf> {
     long(app, move |app, _| {
         let state = app.state::<App>();
         let lib = Library::open(&path, &state.data_dir)?;
+        drafts::purge(&lib);
         let root = lib.root.clone();
         state.warm.lock().unwrap().store(true, Ordering::Relaxed);
         *state.plan.write().unwrap() = None;
@@ -199,6 +201,30 @@ pub async fn discard(app: AppHandle, ids: Vec<i64>) -> Res<DiscardReport> {
 pub async fn retouch(app: AppHandle, requests: Vec<retouch::Request>) -> Res<RetouchReport> {
     let lib = library(&app)?;
     long(app, move |_, task| retouch::save(&lib, &requests, task)).await
+}
+
+/// C'è l'editor di Microsoft Foto?
+#[tauri::command]
+pub async fn can_edit() -> bool {
+    tauri::async_runtime::spawn_blocking(viewer::can_edit).await.unwrap_or(false)
+}
+
+/// Apre nell'editor di Microsoft Foto una copia di lavoro della foto. L'originale non viene toccato.
+#[tauri::command]
+pub async fn open_editor(app: AppHandle, id: i64, edit: retouch::Edit, restart: bool) -> Res<()> {
+    let lib = library(&app)?;
+    long(app, move |_, _| {
+        let file = drafts::prepare(&lib, id, edit, restart)?;
+        viewer::edit(&file).map_err(anyhow::Error::msg)
+    })
+    .await
+}
+
+/// Le copie di lavoro già salvate da Microsoft Foto, tra quelle delle foto indicate.
+#[tauri::command]
+pub async fn drafts(app: AppHandle, ids: Vec<i64>) -> Res<Vec<Draft>> {
+    let lib = library(&app)?;
+    tauri::async_runtime::spawn_blocking(move || drafts::list(&lib, &ids)).await.map_err(|e| e.to_string())
 }
 
 /// Converte le foto indicate in un altro formato, dopo aver verificato ogni file nuovo.

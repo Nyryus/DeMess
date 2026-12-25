@@ -37,6 +37,7 @@
       }),
     ];
     api.viewer().then((v) => (store.viewer = v));
+    api.canEdit().then((v) => (store.canEdit = v));
     api.start().then((s) => {
       store.recent = s.recent;
       if (s.open) store.open(s.open);
