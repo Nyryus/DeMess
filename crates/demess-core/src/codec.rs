@@ -8,6 +8,7 @@ use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat};
 use std::fs::File;
 use std::io::{BufReader, Cursor, Write};
 use std::path::Path;
+use std::sync::{Condvar, Mutex};
 
 /// Un'immagine letta da un file, già dritta.
 pub struct Loaded {
@@ -17,7 +18,7 @@ pub struct Loaded {
 }
 
 /// Formati che si leggono con i codec di Windows.
-fn needs_system(path: &Path) -> bool {
+pub fn needs_system(path: &Path) -> bool {
     matches!(ext(path).as_str(), "heic" | "heif" | "hif" | "avif")
 }
 
@@ -269,6 +270,47 @@ pub fn write_png(p: &Picture) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Immagine e profilo colore letti con i codec di Windows, a 8 bit e con il lato lungo di al massimo
+/// `side` pixel. I pixel sono già dritti: Windows applica la rotazione scritta nel file e ignora
+/// l'orientamento EXIF, che ne è solo una copia.
+#[cfg(windows)]
+pub fn decode_system(path: &Path, side: u32) -> Result<(DynamicImage, Option<Vec<u8>>)> {
+    let _turn = Turn::wait(side > crate::images::THUMB_SIDE);
+    wic::decode_small(path, side)
+}
+
+/// Turno per leggere un HEIC. Ogni lettura usa già più core: con troppe insieme rallentano tutte.
+/// Le miniature lasciano il passo alle immagini grandi, che qualcuno sta aspettando.
+#[cfg_attr(not(windows), allow(dead_code))]
+struct Turn {
+    large: bool,
+}
+
+/// Letture in corso: miniature e immagini grandi.
+static RUNNING: Mutex<[usize; 2]> = Mutex::new([0; 2]);
+static FREED: Condvar = Condvar::new();
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl Turn {
+    fn wait(large: bool) -> Self {
+        let full = |r: &mut [usize; 2]| if large { r[1] >= 4 } else { r[1] > 0 || r[0] >= 3 };
+        let mut running = FREED.wait_while(RUNNING.lock().unwrap(), full).unwrap();
+        running[large as usize] += 1;
+        Turn { large }
+    }
+}
+impl Drop for Turn {
+    fn drop(&mut self) {
+        RUNNING.lock().unwrap()[self.large as usize] -= 1;
+        FREED.notify_all();
+    }
+}
+
+#[cfg(not(windows))]
+pub fn decode_system(_: &Path, _: u32) -> Result<(DynamicImage, Option<Vec<u8>>)> {
+    bail!("questo formato si legge solo su Windows")
+}
+
 #[cfg(not(windows))]
 fn load_system(_: &Path, _: &[u8], _: u8, _: &DynamicImage) -> Result<Loaded> {
     bail!("questo formato si legge solo su Windows")
@@ -305,16 +347,48 @@ mod wic {
     use windows::Win32::Graphics::Imaging::*;
     use windows::Win32::System::Com::*;
 
-    pub fn decode(path: &Path) -> Result<(DynamicImage, Option<Vec<u8>>)> {
+    /// Codec e prima immagine di un file.
+    ///
+    /// # Safety
+    /// L'oggetto restituito vale solo su questo thread.
+    unsafe fn open(path: &Path) -> Result<(IWICImagingFactory, IWICBitmapFrameDecode)> {
         let wide: Vec<u16> = std::path::absolute(path)?.as_os_str().encode_wide().chain(Some(0)).collect();
-        // SAFETY: `wide` termina con zero; ogni buffer ha la dimensione dichiarata alla chiamata.
+        // Un errore qui significa che il thread era già inizializzato in altro modo: va bene.
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let decoder = factory.CreateDecoderFromFilename(PCWSTR(wide.as_ptr()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
+        let frame = decoder.GetFrame(0)?;
+        Ok((factory, frame))
+    }
+
+    /// Per mostrarla: 8 bit per colore bastano, e rimpicciolirla durante la lettura risparmia memoria.
+    pub fn decode_small(path: &Path, side: u32) -> Result<(DynamicImage, Option<Vec<u8>>)> {
+        // SAFETY: il buffer ha la dimensione dichiarata alla chiamata.
         unsafe {
-            // Un errore qui significa che il thread era già inizializzato in altro modo: va bene.
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-            let decoder =
-                factory.CreateDecoderFromFilename(PCWSTR(wide.as_ptr()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
-            let frame = decoder.GetFrame(0)?;
+            let (factory, frame) = open(path)?;
+            let rgb = factory.CreateFormatConverter()?;
+            rgb.Initialize(&frame, &GUID_WICPixelFormat24bppRGB, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+            let (mut w, mut h) = (0, 0);
+            rgb.GetSize(&mut w, &mut h)?;
+            let mut source: IWICBitmapSource = rgb.cast()?;
+            if w.max(h) > side {
+                let scale = |v: u32| ((v as f64 * side as f64 / w.max(h) as f64).round() as u32).max(1);
+                (w, h) = (scale(w), scale(h));
+                let small = factory.CreateBitmapScaler()?;
+                small.Initialize(&source, w, h, WICBitmapInterpolationModeFant)?;
+                source = small.cast()?;
+            }
+            let mut px = vec![0u8; w as usize * h as usize * 3];
+            source.CopyPixels(std::ptr::null(), w * 3, &mut px)?;
+            let img = image::RgbImage::from_raw(w, h, px).context("dimensioni incoerenti")?;
+            Ok((img.into(), icc(&factory, &frame)))
+        }
+    }
+
+    pub fn decode(path: &Path) -> Result<(DynamicImage, Option<Vec<u8>>)> {
+        // SAFETY: ogni buffer ha la dimensione dichiarata alla chiamata.
+        unsafe {
+            let (factory, frame) = open(path)?;
             let info: IWICPixelFormatInfo = factory.CreateComponentInfo(&frame.GetPixelFormat()?)?.cast()?;
             if info.GetBitsPerPixel()? > 8 * info.GetChannelCount()?.max(1) && info.GetBitsPerPixel()? > 32 {
                 bail!("ha più di 8 bit per colore, resta com'è");
@@ -360,6 +434,10 @@ mod wic {
         img.save(&p).unwrap();
         let (read, _) = decode(&p).unwrap();
         assert_eq!(read.into_rgb8(), img);
+        assert_eq!(decode_small(&p, 100).unwrap().0.into_rgb8(), img);
+        let (small, _) = decode_small(&p, 32).unwrap();
+        assert_eq!((small.width(), small.height()), (32, 20));
+        assert!(distance(&small, &img.into()).unwrap() < 3.0);
     }
 }
 
@@ -396,6 +474,22 @@ mod tests {
 
     fn none() -> Result<DynamicImage> {
         bail!("non serve")
+    }
+
+    #[test]
+    fn thumbnails_give_way_to_large_images() {
+        let large = Turn::wait(true);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let small = std::thread::spawn(move || {
+            let _turn = Turn::wait(false);
+            tx.send(()).unwrap();
+        });
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(100)).is_err());
+        // Un'altra immagine grande invece passa subito.
+        drop(Turn::wait(true));
+        drop(large);
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        small.join().unwrap();
     }
 
     #[test]
