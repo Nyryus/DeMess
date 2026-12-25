@@ -157,6 +157,25 @@ class Store {
     }
   }
 
+  /** Sposta le foto in un album. */
+  async move(ids: number[], album: string) {
+    const r = await this.run("Sposto", async () => {
+      try {
+        return await api.move(ids, album);
+      } finally {
+        await this.refresh();
+      }
+    });
+    if (!r) return;
+    const n = r.moved + r.copied;
+    const text = count(n, "file spostato", "file spostati");
+    if (r.errors.length) {
+      this.notify(`${text}, ${r.errors.length} non riusciti`, { details: r.errors, error: true, undo: r.batch ?? undefined });
+    } else if (n) {
+      this.notify(`${text} in «${album}»`, { undo: r.batch ?? undefined });
+    }
+  }
+
   /** Sposta le foto nel Cestino di Windows. Dice se qualcosa è cambiato. */
   async trash(ids: number[]) {
     // L'elenco si aggiorna prima di accettare altri comandi: Canc premuto due volte non colpisce la stessa foto.

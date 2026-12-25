@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Album } from "./api";
+  import { drag } from "./drag.svelte";
   import { fmtNum, leaf } from "./format";
   import { IconAddFile, IconAddFolder, IconAlbum, IconAlbumOpen, IconAllPhotos, IconHistory, IconInbox, IconSearch, IconSettings, IconTwist } from "./icons";
   import { store } from "./store.svelte";
@@ -41,11 +42,18 @@
     const parts = path.split("/");
     return parts.some((_, i) => i > 0 && closed[parts.slice(0, i).join("/")]);
   }
+  // Fermarsi su un album chiuso con le foto in mano lo apre, per arrivare a quelli che contiene.
+  $effect(() => {
+    const path = drag.over;
+    if (path === null || !closed[path]) return;
+    const t = setTimeout(() => (closed[path] = false), 700);
+    return () => clearTimeout(t);
+  });
   const active = (p: string | null) => store.view === "library" && store.album === p;
   const locked = $derived(store.view === "plan" || store.view === "unmess");
 </script>
 
-<nav>
+<nav class={{ dropping: drag.lead }}>
   <button class="root" onclick={openFolder} title={`${store.root}\nApri un'altra cartella`} disabled={!!store.task || locked}>
     <IconAlbumOpen /><span class="clip">{store.root?.split(/[\\/]/).filter(Boolean).at(-1) ?? store.root}</span>
     <span class="dim">Cambia</span>
@@ -74,9 +82,9 @@
     <IconSearch />
     <input type="text" placeholder="Cerca un album" aria-label="Cerca un album" bind:value={filter} />
   </div>
-  <div class="tree">
+  <div class="tree" data-albums>
     {#each rows as a (a.path)}
-      <div class="line" style:padding-left={`${a.depth * 14}px`}>
+      <div class={["line", { target: drag.target === a.path }]} data-album={a.path} style:padding-left={`${a.depth * 14}px`}>
         {#if a.parent && !filter}
           <button
             class="plain twist"
@@ -139,5 +147,9 @@
   .twist { width: 18px; flex: none; padding: 4px 0; }
   .twist :global(.lucide) { width: 14px; height: 14px; }
   .twist :global(.shut) { transform: rotate(-90deg); }
+  .target { border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 30%, transparent); box-shadow: inset 0 0 0 2px var(--accent); }
+  /* Con le foto in mano conta solo l'elenco degli album. */
+  .dropping > :not(.tree) { opacity: 0.4; }
+  .dropping .row:hover:not(.active) { background: none; }
   .none { padding: 8px; }
 </style>
