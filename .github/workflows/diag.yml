@@ -1,0 +1,32 @@
+name: Diagnosi temporanea
+on:
+  push:
+    branches: [claude/project-thread-lh9av3]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --manifest-path diag/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with: { name: diag, path: diag/target/release/diag.exe }
+  run:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5]
+        mode: [idle, load]
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: diag }
+      - run: ./diag.exe ${{ matrix.mode }}
+      - shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $s=New-Object Drawing.Bitmap $b.Width,$b.Height
+          [Drawing.Graphics]::FromImage($s).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $s.Save("$pwd\s.png")
+      - uses: actions/upload-artifact@v4
+        with: { name: "s-${{ matrix.mode }}-${{ matrix.n }}", path: s.png }
