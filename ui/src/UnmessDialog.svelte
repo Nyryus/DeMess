@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { count } from "./format";
+  import { albumTitle, count } from "./format";
 
   export const minutes = [1, 5, 10, 30, 60, 180];
   export const fmtWindow = (m: number) => (m < 60 ? count(m, "minuto", "minuti") : count(m / 60, "ora", "ore"));
@@ -20,6 +20,12 @@
   let options = $state<UnmessOptions>({ ...store.unmessOptions });
   // Sempre attiva all'apertura: le scelte si perdono solo togliendola apposta ogni volta.
   let remember = $state(true);
+
+  /** Le foto in cui si cerca: solo le loro scelte si possono dimenticare. */
+  const scope = $derived.by(() => {
+    if (photos < store.photos.filter((p) => p.meta.kind === "photo").length) return `solo su ${photos === 1 ? "questa foto" : `queste ${count(photos, "foto", "foto")}`}`;
+    return store.album === null ? "in tutti gli album, perché stai cercando in tutte le foto" : `solo in «${albumTitle(store.album)}»`;
+  });
 
   function modal(node: HTMLDialogElement) {
     node.showModal();
@@ -51,7 +57,7 @@
         {#if remember}
           <small>Non rivedi i gruppi che avevi tenuto interi. Negli altri ritrovi le scelte già fatte.</small>
         {:else}
-          <small class="warn">Avviando la ricerca DeMess dimentica tutte le scelte fatte finora, in tutti gli album. Le foto non si toccano.</small>
+          <small class="warn">Avviando la ricerca DeMess dimentica le scelte fatte {scope}. Le foto non si toccano.</small>
         {/if}
       </span>
     </label>

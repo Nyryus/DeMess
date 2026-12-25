@@ -60,9 +60,14 @@ pub fn remember(lib: &Library, choices: &[Choice]) -> Result<()> {
     Ok(())
 }
 
-/// Dimentica tutte le scelte di questa libreria.
-pub(crate) fn forget(lib: &Library) -> Result<()> {
-    lib.db.lock().unwrap().execute("DELETE FROM choices", [])?;
+/// Dimentica le scelte fatte su queste foto. Quelle sulle altre restano.
+pub(crate) fn forget(lib: &Library, ids: &[i64]) -> Result<()> {
+    let mut db = lib.db.lock().unwrap();
+    let tx = db.transaction()?;
+    for f in ids.iter().filter_map(|id| lib.get(*id)) {
+        tx.prepare_cached("DELETE FROM choices WHERE hash=?1")?.execute([f.hash])?;
+    }
+    tx.commit()?;
     Ok(())
 }
 

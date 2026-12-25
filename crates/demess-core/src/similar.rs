@@ -57,7 +57,7 @@ pub struct Options {
     /// Confronta anche le foto senza data affidabile, con le altre dello stesso album.
     #[serde(default)]
     pub undated: bool,
-    /// Tiene conto delle scelte già fatte. Se no, le dimentica tutte.
+    /// Tiene conto delle scelte già fatte. Se no, dimentica quelle sulle foto in cui si cerca.
     pub remember: bool,
 }
 
@@ -228,7 +228,7 @@ pub fn find(lib: &Library, ids: &[i64], options: Options, task: &Task) -> Result
     out.settled = found - out.sets.len();
     // Solo a ricerca finita: chi la interrompe non perde nulla.
     if !options.remember {
-        choices::forget(lib)?;
+        choices::forget(lib, ids)?;
     }
     Ok(out)
 }

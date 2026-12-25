@@ -266,6 +266,26 @@ fn choices_are_remembered_until_asked_to_forget() {
 }
 
 #[test]
+fn forgetting_stays_in_the_album_being_searched() {
+    let w = world();
+    for (album, seed) in [("A", 1), ("B", 2)] {
+        shot(&w, &format!("{album}/IMG_20230514_10000{seed}.jpg"), seed, 0, 0.0);
+        shot(&w, &format!("{album}/IMG_20230514_10001{seed}.jpg"), seed, 6, 0.0);
+    }
+    let lib = open(&w);
+    let ids = |album: &str| lib.list(Some(album)).iter().map(|f| f.id).collect::<Vec<_>>();
+    for album in ["A", "B"] {
+        choices::remember(&lib, &[Choice { copies: false, kept: ids(album), dropped: vec![] }]).unwrap();
+    }
+    assert_eq!(find(&lib, 10).settled, 2);
+    let forget = Options { minutes: 10, level: Level::Normal, undated: false, remember: false };
+    assert_eq!(similar::find(&lib, &ids("A"), forget, &task()).unwrap().sets.len(), 1);
+    let u = find(&lib, 10);
+    assert_eq!((u.sets.len(), u.settled), (1, 1));
+    assert_eq!(u.sets[0].shots[0].file.album, "A");
+}
+
+#[test]
 fn copies_kept_on_purpose_are_not_asked_again() {
     let w = world();
     shot(&w, "A/IMG_20230514_100000.jpg", 1, 0, 0.0);

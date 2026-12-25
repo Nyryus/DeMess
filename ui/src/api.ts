@@ -122,7 +122,7 @@ export interface UnmessOptions {
   minutes: number;
   level: "strict" | "normal" | "wide";
   undated: boolean;
-  /** Tiene conto delle scelte già fatte. Se no, le dimentica tutte. */
+  /** Tiene conto delle scelte già fatte. Se no, dimentica quelle sulle foto in cui si cerca. */
   remember: boolean;
 }
 /** La decisione su un gruppo, da ricordare per le ricerche successive. */
