@@ -4,6 +4,7 @@
 pub mod choices;
 mod codec;
 pub mod convert;
+pub mod drafts;
 pub mod features;
 pub mod fsx;
 #[cfg(windows)]

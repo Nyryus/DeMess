@@ -6,7 +6,7 @@
 <script lang="ts">
   import { photoUrl, type Shot } from "./api";
   import { fmtSeconds, fmtSize } from "./format";
-  import { IconKeep, IconRetouch, IconTrash } from "./icons";
+  import { IconEditor, IconKeep, IconRetouch, IconTrash } from "./icons";
 
   let {
     shot,
@@ -20,6 +20,8 @@
     ondismiss,
     onfocus,
     onretouch,
+    oneditor,
+    waiting = false,
   }: {
     shot: Shot;
     number: number;
@@ -33,6 +35,10 @@
     onfocus: () => void;
     /** Assente se la foto non si può ritoccare. */
     onretouch?: () => void;
+    /** Apre l'editor di Microsoft Foto. Assente se non c'è o se la foto non si può ritoccare. */
+    oneditor?: () => void;
+    /** Aperta in Microsoft Foto e non ancora salvata. */
+    waiting?: boolean;
   } = $props();
 
   const f = $derived(shot.file);
@@ -130,6 +136,7 @@
       {/if}
     {/if}
     {#if best}<span class="best">{copies ? "Da tenere" : "Consigliata"}</span>{/if}
+    {#if waiting}<span class="waiting">Aperta in Microsoft Foto: premi «Salva», non «Salva come copia», e la versione ritoccata comparirà qui</span>{/if}
   </div>
   <figcaption>
     <button class={["mark", { off: dropped }]} aria-pressed={!dropped} onclick={ontoggle}>
@@ -146,7 +153,8 @@
         ].filter(Boolean).join(", ")}
       </div>
     </div>
-    {#if onretouch}<button class="plain retouch" onclick={onretouch} title="Ritocca: ruota e ritaglia (R)" aria-label={`Ritocca ${f.name}`}><IconRetouch /></button>{/if}
+    {#if onretouch}<button class="plain retouch" onclick={onretouch} title={oneditor ? "Ruota e ritaglia (C)" : "Ritocca: ruota e ritaglia (R)"} aria-label={`Ruota e ritaglia ${f.name}`}><IconRetouch /></button>{/if}
+    {#if oneditor}<button class="plain retouch" onclick={oneditor} title="Ritocca con Microsoft Foto (R). L'originale non cambia." aria-label={`Ritocca ${f.name} con Microsoft Foto`}><IconEditor /></button>{/if}
   </figcaption>
 </figure>
 
@@ -160,9 +168,11 @@
   .full { opacity: 0; }
   .sharp { opacity: 1; }
   .best { position: absolute; left: 8px; top: 8px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 4px; pointer-events: none; }
+  .waiting { position: absolute; left: 8px; right: 8px; bottom: 8px; background: #000c; color: #fff; border: 1px solid var(--accent); font-size: 13px; padding: 4px 10px; border-radius: 4px; pointer-events: none; }
   figcaption { display: flex; gap: 10px; align-items: center; padding: 7px 10px 7px 7px; min-width: 0; }
   .info { min-width: 0; line-height: 1.35; flex: 1; }
   .retouch { padding: 6px 8px; flex: none; }
+  .retouch + .retouch { margin-left: -6px; }
   .mark { min-width: 104px; justify-content: flex-start; border-color: var(--ok); color: var(--ok); font-weight: 600; }
   .mark.off { border-color: var(--bad); background: var(--bad); color: var(--bg); }
   .mark .num { opacity: 0.75; font-weight: 400; }

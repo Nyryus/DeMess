@@ -1,4 +1,4 @@
-import { api, type Album, type Edit, type Photo, type RetouchReport, type Viewable, type Plan, type Progress, type Sort, type Unmess, type UnmessOptions, type ViewerChoice } from "./api";
+import { api, type Album, type Edit, type Photo, type RetouchReport, type RetouchRequest, type Viewable, type Plan, type Progress, type Sort, type Unmess, type UnmessOptions, type ViewerChoice } from "./api";
 import { count, fmtSize, leaf } from "./format";
 
 export type View = "library" | "plan" | "history" | "unmess" | "settings";
@@ -56,6 +56,8 @@ class Store {
     });
   });
   viewer = $state.raw<ViewerChoice>({ mode: "internal" });
+  /** Si può ritoccare con Microsoft Foto. */
+  canEdit = $state(false);
   view = $state<View>("library");
   plan = $state.raw<Plan | null>(null);
   unmess = $state.raw<Unmess | null>(null);
@@ -254,8 +256,16 @@ class Store {
     }
   }
 
+  /** Apre una copia della foto nell'editor di Microsoft Foto. Dice se si è aperta. */
+  async openEditor(id: number, edit: Edit, restart: boolean) {
+    return this.run("Preparo la foto per Microsoft Foto", async () => {
+      await api.openEditor(id, edit, restart);
+      return true;
+    });
+  }
+
   /** Salva versioni ritoccate come file nuovi. Restituisce il resoconto solo se sono riuscite tutte. */
-  async retouch(requests: { id: number; edit: Edit }[]) {
+  async retouch(requests: RetouchRequest[]) {
     const r = await this.run("Salvo le foto ritoccate", async () => {
       const r = await api.retouch(requests);
       await this.refresh();

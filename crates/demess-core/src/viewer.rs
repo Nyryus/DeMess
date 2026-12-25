@@ -98,11 +98,27 @@ pub fn open(viewer: &Viewer, file: &Path, sort: Sort) -> Result<(), String> {
     }
 }
 
-/// Indirizzo con cui Microsoft Foto apre una foto e lascia scorrere le altre in ordine di nome.
+/// Si può aprire una foto direttamente nell'editor di Microsoft Foto?
+pub fn can_edit() -> bool {
+    system::can_edit()
+}
+
+/// Apre un file nell'editor di Microsoft Foto, che salvando lo sovrascrive: va passata una copia.
+pub fn edit(file: &Path) -> Result<(), String> {
+    system::edit(file)
+}
+
+/// Con questo indirizzo Microsoft Foto apre una foto e lascia scorrere le altre in ordine di nome.
 #[cfg(any(windows, test))]
-fn photos_uri(file: &str) -> String {
+const PHOTOS_VIEW: &str = "ms-photos:viewer?fileName=";
+/// Con questo la apre nell'editor. Non è documentato: lo usa Foto stessa per la voce di Esplora file.
+#[cfg(any(windows, test))]
+const PHOTOS_EDIT: &str = "ms-photos:imageedit?FilePaths=";
+
+#[cfg(any(windows, test))]
+fn photos_uri(action: &str, file: &str) -> String {
     use std::fmt::Write;
-    let mut uri = String::from("ms-photos:viewer?fileName=");
+    let mut uri = String::from(action);
     for b in file.bytes() {
         if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
             uri.push(b as char);
@@ -115,12 +131,13 @@ fn photos_uri(file: &str) -> String {
 
 #[cfg(windows)]
 mod system {
-    use super::{photos_uri, Path, Sort, SortBy};
+    use super::{photos_uri, Path, Sort, SortBy, PHOTOS_EDIT, PHOTOS_VIEW};
     use crate::folder_view;
-    use windows::core::{w, Result, HSTRING, PCWSTR, PWSTR};
+    use windows::core::{h, w, Result, HSTRING, PCWSTR, PWSTR};
+    use windows::Foundation::Uri;
     use windows::Storage::Search::{CommonFileQuery, QueryOptions, SortEntry, StorageFileQueryResult};
     use windows::Storage::{StorageFile, StorageFolder};
-    use windows::System::{Launcher, LauncherOptions};
+    use windows::System::{LaunchQuerySupportStatus, LaunchQuerySupportType, Launcher, LauncherOptions};
     use windows::Win32::UI::Shell::{AssocQueryStringW, ShellExecuteW, ASSOCF_NONE, ASSOCSTR_APPID};
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -132,7 +149,7 @@ mod system {
         if is_photos && folder_view::open(file, property(sort.by), sort.desc).is_ok() {
             return Ok(());
         }
-        if is_photos && file.to_str().is_some_and(|f| execute(HSTRING::from(photos_uri(f)))) {
+        if is_photos && file.to_str().is_some_and(|f| execute(HSTRING::from(photos_uri(PHOTOS_VIEW, f)))) {
             return Ok(());
         }
         // Gli altri programmi del Microsoft Store possono invece usare l'elenco.
@@ -140,6 +157,23 @@ mod system {
             return Ok(());
         }
         Err("Windows non ha un programma per aprire questo file".into())
+    }
+
+    pub fn can_edit() -> bool {
+        let ask = || -> Result<bool> {
+            let uri = Uri::CreateUri(&HSTRING::from(PHOTOS_EDIT))?;
+            let photos = h!("Microsoft.Windows.Photos_8wekyb3d8bbwe");
+            let answer = Launcher::QueryUriSupportWithPackageFamilyNameAsync(&uri, LaunchQuerySupportType::Uri, photos)?.join()?;
+            Ok(answer == LaunchQuerySupportStatus::Available)
+        };
+        ask().unwrap_or(false)
+    }
+
+    pub fn edit(file: &Path) -> std::result::Result<(), String> {
+        if file.to_str().is_some_and(|f| execute(HSTRING::from(photos_uri(PHOTOS_EDIT, f)))) {
+            return Ok(());
+        }
+        Err("Microsoft Foto non si è aperta".into())
     }
 
     fn property(by: SortBy) -> PCWSTR {
@@ -197,6 +231,14 @@ mod system {
 #[cfg(not(windows))]
 mod system {
     use super::{Path, Sort, SortBy};
+
+    pub fn can_edit() -> bool {
+        false
+    }
+
+    pub fn edit(_: &Path) -> Result<(), String> {
+        Err("Microsoft Foto c'è solo su Windows".into())
+    }
 
     pub fn open(file: &Path, sort: Sort) -> Result<(), String> {
         // Qui non c'è modo di passare le foto vicine: l'ordine serve solo su Windows.
@@ -267,9 +309,17 @@ mod tests {
     #[test]
     fn photos_address_is_fully_encoded() {
         assert_eq!(
-            photos_uri(r"C:\Foto\Àlbum #1 & 100%\IMG_2.jpg"),
+            photos_uri(PHOTOS_VIEW, r"C:\Foto\Àlbum #1 & 100%\IMG_2.jpg"),
             "ms-photos:viewer?fileName=C%3A%5CFoto%5C%C3%80lbum%20%231%20%26%20100%25%5CIMG_2.jpg"
         );
+        assert_eq!(photos_uri(PHOTOS_EDIT, r"C:\a b.jpg"), "ms-photos:imageedit?FilePaths=C%3A%5Ca%20b.jpg");
+    }
+
+    /// Sulle macchine di prova Foto può non esserci: conta che la domanda abbia risposta.
+    #[cfg(windows)]
+    #[test]
+    fn asking_for_the_editor_never_fails() {
+        println!("editor di Foto: {}", can_edit());
     }
 
     #[cfg(windows)]

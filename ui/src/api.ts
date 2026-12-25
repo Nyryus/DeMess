@@ -119,9 +119,22 @@ export interface Edit {
   w: number;
   h: number;
 }
+/** Copia di lavoro di una foto, salvata da Microsoft Foto. `id` è quello della foto di partenza. */
+export interface Draft {
+  id: number;
+  hash: string;
+  width: number;
+  height: number;
+}
+/** Una versione ritoccata da salvare: rotazione e ritaglio, o l'impronta della copia salvata da Foto. */
+export interface RetouchRequest {
+  id: number;
+  version: { edit: Edit } | { draft: string };
+}
 export interface RetouchReport {
   batch: number | null;
-  saved: { from: number; id: number }[];
+  /** `request` è la posizione della richiesta, `id` la foto nuova. */
+  saved: { request: number; id: number }[];
   errors: string[];
   cancelled: boolean;
 }
@@ -204,7 +217,11 @@ export const api = {
   move: (ids: number[], album: string) => invoke<ApplyReport>("move_to_album", { ids, album }),
   unmess: (ids: number[], options: UnmessOptions) => invoke<Unmess>("unmess", { ids, options }),
   rememberChoices: (choices: Choice[]) => invoke<void>("remember_choices", { choices }),
-  retouch: (requests: { id: number; edit: Edit }[]) => invoke<RetouchReport>("retouch", { requests }),
+  retouch: (requests: RetouchRequest[]) => invoke<RetouchReport>("retouch", { requests }),
+  /** C'è l'editor di Microsoft Foto? */
+  canEdit: () => invoke<boolean>("can_edit"),
+  openEditor: (id: number, edit: Edit, restart: boolean) => invoke<void>("open_editor", { id, edit, restart }),
+  drafts: (ids: number[]) => invoke<Draft[]>("drafts", { ids }),
   trash: (ids: number[]) => invoke<DiscardReport>("discard", { ids }),
   convert: (ids: number[], options: ConvertOptions) => invoke<ConvertReport>("convert", { ids, options }),
   createAlbum: (name: string) => invoke<{ album: string; batch: number }>("create_album", { name }),
@@ -220,6 +237,6 @@ export const api = {
 };
 
 /** Indirizzo di una miniatura o anteprima. L'impronta evita di riusare immagini vecchie. */
-export function photoUrl(size: "thumb" | "preview" | "full", origin: Origin, id: number, hash: string) {
+export function photoUrl(size: "thumb" | "preview" | "full", origin: Origin | "draft", id: number, hash: string) {
   return `${convertFileSrc("", "photo")}${size}/${origin}/${id}?${hash}`;
 }

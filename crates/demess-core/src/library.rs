@@ -60,6 +60,8 @@ pub struct Library {
     pub(crate) files: RwLock<BTreeMap<i64, FileRec>>,
     dirs: RwLock<BTreeSet<String>>,
     thumbs: PathBuf,
+    /// Copie di lavoro delle foto aperte in un altro programma.
+    pub(crate) drafts: PathBuf,
 }
 
 /// Aggiunge una cartella insieme a quelle che la contengono.
@@ -204,6 +206,7 @@ impl Library {
             files: RwLock::new(files),
             dirs: RwLock::new(dirs),
             thumbs: data_dir.join("thumbs"),
+            drafts: data_dir.join("drafts"),
         })
     }
 
