@@ -3,6 +3,7 @@
   import { api, type Sort } from "./api";
   import { albumTitle, count, fmtRange } from "./format";
   import ConvertDialog from "./ConvertDialog.svelte";
+  import Folders from "./Folders.svelte";
   import Grid from "./Grid.svelte";
   import { IconAddFolder, IconAlbumOpen, IconAscending, IconConvert, IconDescending, IconMove, IconPropose, IconRefresh, IconRename, IconSize, IconTrash, IconUnmess, IconX } from "./icons";
   import { store } from "./store.svelte";
@@ -94,7 +95,7 @@
     {#if selected.size}
       <h1 class="num">{count(selected.size, "selezionata", "selezionate")}</h1>
       <div class="tools">
-        <button class="primary" onclick={() => { target = ""; dialog = "move"; }} disabled={!!store.task} title="Puoi anche trascinare le foto su un album a sinistra"><IconMove />Sposta in un album</button>
+        <button class="primary" onclick={() => { target = ""; dialog = "move"; }} disabled={!!store.task} title="Puoi anche trascinare le foto su un album"><IconMove />Sposta in un album</button>
         <button onclick={propose} disabled={!!store.task}><IconPropose />Proponi dove metterle</button>
         <button onclick={() => (dialog = "unmess")} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere"><IconUnmess />Unmess</button>
         <button onclick={() => (dialog = "convert")} disabled={!!store.task || !store.photos.length} title="Passa a JPEG XL per risparmiare spazio, o torna a JPG"><IconConvert />Converti</button>
@@ -105,7 +106,7 @@
       <div class="title">
         <h1 class="clip" title={store.album ?? ""}>{title}</h1>
         <p class="dim">
-          {count(store.photos.length, "elemento", "elementi")}{info?.from ? `, ${fmtRange(info.from, info.to)}` : ""}
+          {store.subfolders.length ? `${count(store.subfolders.length, "cartella", "cartelle")}, ` : ""}{count(store.photos.length, "elemento", "elementi")}{info?.from ? `, ${fmtRange(info.from, info.to)}` : ""}
         </p>
       </div>
       <div class="tools">
@@ -135,9 +136,10 @@
     {/if}
   </header>
   <div class="body">
-    {#if store.photos.length}
+    {#if store.photos.length || store.subfolders.length}
+      {#snippet folders()}<Folders folders={store.subfolders} />{/snippet}
       {#key `${store.album}/${store.sort.by}/${store.sort.desc}`}
-        <Grid bind:this={grid} photos={store.sorted} grouped={store.sort.by === "date"} {side} {selected} onselect={(s) => (selected = s)} onopen={open} ondrop={store.task ? undefined : (photos, album) => move(photos.map((p) => p.id), album)} />
+        <Grid bind:this={grid} lead={store.subfolders.length ? folders : undefined} photos={store.sorted} grouped={store.sort.by === "date"} {side} {selected} onselect={(s) => (selected = s)} onopen={open} ondrop={store.task ? undefined : (photos, album) => move(photos.map((p) => p.id), album)} />
       {/key}
     {:else if !store.task}
       <div class="empty">

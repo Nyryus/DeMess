@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { Photo } from "./api";
   import { drag } from "./drag.svelte";
   import { fmtMonth } from "./format";
@@ -12,6 +13,7 @@
     onselect,
     onopen,
     ondrop,
+    lead,
   }: {
     photos: Photo[];
     /** Divide per mese: ha senso solo in ordine di data. */
@@ -20,15 +22,20 @@
     selected: Set<number>;
     onselect: (s: Set<number>) => void;
     onopen: (index: number) => void;
-    /** Foto lasciate su un album della colonna di sinistra; assente quando non si possono spostare. */
+    /** Foto lasciate su un album; assente quando non si possono spostare. */
     ondrop?: (photos: Photo[], album: string) => void;
+    /** Quello che sta sopra le foto e scorre con loro. */
+    lead?: Snippet;
   } = $props();
 
   const GAP = 4;
   const HEAD = 44;
   let width = $state(0);
   let height = $state(0);
-  let top = $state(0);
+  let scrolled = $state(0);
+  let leadHeight = $state(0);
+  /** Quanto si è scorso dentro le foto: negativo finché si vede quello che sta sopra. */
+  const top = $derived(scrolled - (lead ? leadHeight : 0));
   let box: HTMLDivElement;
   let anchor = -1;
 
@@ -85,8 +92,9 @@
   export function scrollTo(index: number) {
     const r = layout.rows.find((r) => !r.title && index >= r.from && index < r.to);
     if (!r) return;
-    if (r.y < box.scrollTop) box.scrollTop = r.y - HEAD;
-    else if (r.y + r.h > box.scrollTop + height) box.scrollTop = r.y + r.h - height + 20;
+    const y = r.y + (lead ? leadHeight : 0);
+    if (y < box.scrollTop) box.scrollTop = y - HEAD;
+    else if (y + r.h > box.scrollTop + height) box.scrollTop = y + r.h - height + 20;
   }
 
   function toggle(i: number, e: MouseEvent) {
@@ -116,7 +124,8 @@
   }
 </script>
 
-<div class="scroll" bind:this={box} bind:clientWidth={width} bind:clientHeight={height} onscroll={() => (top = box.scrollTop)}>
+<div class="scroll" data-albums={lead ? "up" : undefined} bind:this={box} bind:clientWidth={width} bind:clientHeight={height} onscroll={() => (scrolled = box.scrollTop)}>
+  {#if lead}<div bind:offsetHeight={leadHeight}>{@render lead()}</div>{/if}
   <div class="canvas" style:height={`${layout.total}px`}>
     {#each visible as r (r.title ? `t${r.from}` : r.from)}
       {#if r.title}
