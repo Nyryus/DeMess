@@ -159,8 +159,8 @@
 </figure>
 
 <style>
-  figure { margin: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; border: 2px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
-  .dropped { border-color: var(--bad); }
+  figure { margin: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; border: 4px solid var(--keep); border-radius: 8px; overflow: hidden; background: var(--panel); }
+  .dropped { border-color: var(--drop); }
   .focused { box-shadow: 0 0 0 3px var(--accent); }
   .view { position: relative; overflow: hidden; background: #0c0e0d; touch-action: none; cursor: zoom-in; }
   .view > p { position: absolute; inset: 0; display: grid; place-items: center; }
@@ -173,7 +173,7 @@
   .info { min-width: 0; line-height: 1.35; flex: 1; }
   .retouch { padding: 6px 8px; flex: none; }
   .retouch + .retouch { margin-left: -6px; }
-  .mark { min-width: 104px; justify-content: flex-start; border-color: var(--ok); color: var(--ok); font-weight: 600; }
-  .mark.off { border-color: var(--bad); background: var(--bad); color: var(--bg); }
+  .mark { min-width: 104px; justify-content: flex-start; border-color: var(--keep); color: var(--keep); font-weight: 600; }
+  .mark.off { border-color: var(--drop); background: var(--drop); color: var(--bg); }
   .mark .num { opacity: 0.75; font-weight: 400; }
 </style>
