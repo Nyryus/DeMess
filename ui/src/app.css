@@ -10,6 +10,9 @@
   --on-accent: #1c1504;
   --ok: #8dbb9c;
   --bad: #ef8d72;
+  /* Foto da tenere e da scartare: si devono distinguere a colpo d'occhio. */
+  --keep: #3fb968;
+  --drop: #e5484d;
   --radius: 6px;
   font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   background: var(--bg);
@@ -28,6 +31,8 @@
     --on-accent: #ffffff;
     --ok: #2f6a48;
     --bad: #ab3a1c;
+    --keep: #1b7f45;
+    --drop: #c62828;
   }
 }
 * { box-sizing: border-box; }

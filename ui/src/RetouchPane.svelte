@@ -63,7 +63,7 @@
 
 <style>
   figure { margin: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; border: 2px dashed var(--accent); border-radius: 8px; overflow: hidden; background: var(--panel); }
-  .added { border-style: solid; border-color: var(--ok); }
+  .added { border: 4px solid var(--keep); }
   .focused { box-shadow: 0 0 0 3px var(--accent); }
   .view { position: relative; overflow: hidden; background: #0c0e0d; }
   .tag { position: absolute; left: 8px; top: 8px; background: #000b; color: #fff; border: 1px solid var(--accent); font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 4px; pointer-events: none; }
@@ -71,5 +71,5 @@
   .info { min-width: 0; line-height: 1.35; flex: 1; }
   .tool { padding: 6px 8px; flex: none; }
   .mark { min-width: 104px; justify-content: flex-start; font-weight: 600; }
-  .mark.on { border-color: var(--ok); color: var(--ok); }
+  .mark.on { border-color: var(--keep); color: var(--keep); }
 </style>
