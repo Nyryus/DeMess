@@ -534,9 +534,9 @@
   .work { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
   .stage { display: grid; min-width: 0; gap: 8px; padding: 8px; min-height: 0; overflow: auto; }
   .film { display: flex; align-items: center; gap: 6px; padding: 4px 8px 8px; overflow-x: auto; }
-  .cell { position: relative; width: 84px; height: 64px; padding: 0; overflow: hidden; flex: none; border: 2px solid transparent; }
+  .cell { position: relative; width: 84px; height: 64px; padding: 0; overflow: hidden; flex: none; border: 2px solid var(--drop); }
   .cell:hover { border-color: var(--accent); }
-  .cell:not(:hover)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top right, transparent 48.5%, var(--bad) 48.5% 51.5%, transparent 51.5%), #0009; }
+  .cell:not(:hover)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top right, transparent 48.5%, var(--drop) 48.5% 51.5%, transparent 51.5%), #0009; }
   .review { overflow: auto; padding: 20px; display: grid; align-content: start; gap: 12px; }
   .review > p { max-width: 70ch; }
   .review ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }

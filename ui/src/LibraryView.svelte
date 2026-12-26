@@ -97,7 +97,7 @@
       <div class="tools">
         <button class="primary" onclick={() => { target = ""; dialog = "move"; }} disabled={!!store.task} title="Puoi anche trascinare le foto su un album"><IconMove />Sposta in un album</button>
         <button onclick={propose} disabled={!!store.task}><IconPropose />Proponi dove metterle</button>
-        <button onclick={() => (dialog = "unmess")} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere"><IconUnmess />Unmess</button>
+        <button onclick={() => (dialog = "unmess")} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere"><IconUnmess />DeMess</button>
         <button onclick={() => (dialog = "convert")} disabled={!!store.task || !store.photos.length} title="Passa a JPEG XL per risparmiare spazio, o torna a JPG"><IconConvert />Converti</button>
         <button onclick={trash} disabled={!!store.task} title="Sposta nel Cestino di Windows (Canc)"><IconTrash />Elimina</button>
         <button class="plain" onclick={() => (selected = new Set())} title="Deseleziona (Esc)" aria-label="Deseleziona"><IconX /><span class="wide">Deseleziona</span></button>
@@ -117,7 +117,7 @@
           <button onclick={() => { target = store.album!; dialog = "rename"; }} disabled={!!store.task} title="Rinomina album" aria-label="Rinomina"><IconRename /><span class="wide">Rinomina</span></button>
           <button onclick={() => api.reveal(store.album!).catch((e) => store.notify(String(e), { error: true }))} title="Mostra in Esplora file" aria-label="Esplora file"><IconAlbumOpen /><span class="wide">Esplora file</span></button>
         {/if}
-        <button onclick={() => (dialog = "unmess")} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere"><IconUnmess />Unmess</button>
+        <button onclick={() => (dialog = "unmess")} disabled={!!store.task || unmessable.length < 2} title="Trova copie e foto simili e scegli quali tenere"><IconUnmess />DeMess</button>
         <button onclick={() => (dialog = "convert")} disabled={!!store.task || !store.photos.length} title="Passa a JPEG XL per risparmiare spazio, o torna a JPG"><IconConvert />Converti</button>
         <button onclick={() => store.scan()} disabled={!!store.task} title="Rileggi la cartella (F5)" aria-label="Aggiorna"><IconRefresh /><span class="wide">Aggiorna</span></button>
         <div class="sort">
