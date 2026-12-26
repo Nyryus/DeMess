@@ -89,7 +89,7 @@ pub async fn open_library(app: AppHandle, path: PathBuf) -> Res<PathBuf> {
         let lib = Library::open(&path, &state.data_dir)?;
         drafts::purge(&lib);
         let root = lib.root.clone();
-        state.warm.lock().unwrap().store(true, Ordering::Relaxed);
+        stop_warming(app);
         *state.plan.write().unwrap() = None;
         *state.library.write().unwrap() = Some(Arc::new(lib));
         update_settings(app, |s| {
@@ -102,8 +102,8 @@ pub async fn open_library(app: AppHandle, path: PathBuf) -> Res<PathBuf> {
     .await
 }
 
-/// Prepara le miniature in sottofondo, sostituendo un'eventuale preparazione precedente.
-fn warm(app: &AppHandle, lib: Arc<Library>) {
+/// Prepara in sottofondo le miniature dell'album aperto, al posto di quelle dell'album precedente.
+fn warm(app: &AppHandle, lib: Arc<Library>, album: String) {
     let state = app.state::<App>();
     let stop = Arc::new(AtomicBool::new(false));
     std::mem::replace(&mut *state.warm.lock().unwrap(), stop.clone()).store(true, Ordering::Relaxed);
@@ -112,27 +112,20 @@ fn warm(app: &AppHandle, lib: Arc<Library>) {
         let report = |p: Progress| {
             let _ = app.emit("thumbs", p);
         };
-        lib.warm_thumbnails(&Task { report: &report, cancel: &stop });
+        let _ = lib.warm_thumbnails(&album, &Task { report: &report, cancel: &stop });
     });
 }
 
-/// Sospende le miniature mentre si spostano cartelle: tengono aperti i file, e cercano le foto dov'erano prima.
-fn without_warming<T>(app: &AppHandle, lib: &Arc<Library>, f: impl FnOnce() -> T) -> T {
+/// Ferma le miniature in sottofondo. Serve anche prima di spostare cartelle: tengono aperti i file, e cercano
+/// le foto dov'erano prima. Ripartono quando l'interfaccia rilegge l'album aperto.
+fn stop_warming(app: &AppHandle) {
     app.state::<App>().warm.lock().unwrap().store(true, Ordering::Relaxed);
-    let r = f();
-    warm(app, lib.clone());
-    r
 }
 
 #[tauri::command]
 pub async fn scan(app: AppHandle) -> Res<ScanReport> {
     let lib = library(&app)?;
-    long(app, move |app, task| {
-        let r = lib.scan(task)?;
-        warm(app, lib);
-        Ok(r)
-    })
-    .await
+    long(app, move |_, task| lib.scan(task)).await
 }
 
 #[tauri::command]
@@ -140,9 +133,18 @@ pub async fn albums(app: AppHandle) -> Res<Vec<AlbumInfo>> {
     Ok(library(&app)?.albums())
 }
 
+/// Le foto dell'album aperto, o tutte. Le miniature si preparano solo per un album: di tutte le foto si
+/// creano man mano che si vedono.
 #[tauri::command]
 pub async fn photos(app: AppHandle, album: Option<String>) -> Res<Vec<FileRec>> {
-    Ok(library(&app)?.list(album.as_deref()))
+    let lib = library(&app)?;
+    lib.focus(album.as_deref());
+    let list = lib.list(album.as_deref());
+    match album {
+        Some(album) => warm(&app, lib, album),
+        None => stop_warming(&app),
+    }
+    Ok(list)
 }
 
 async fn analyze(app: AppHandle, source: Source) -> Res<Arc<Plan>> {
@@ -258,14 +260,22 @@ pub async fn delete_album(app: AppHandle, album: String) -> Res<i64> {
 #[tauri::command]
 pub async fn rename_album(app: AppHandle, from: String, to: String) -> Res<()> {
     let lib = library(&app)?;
-    long(app, move |app, _| without_warming(app, &lib, || ops::rename_album(&lib, &from, &to))).await
+    long(app, move |app, _| {
+        stop_warming(app);
+        ops::rename_album(&lib, &from, &to)
+    })
+    .await
 }
 
 /// Sposta una cartella dentro un'altra, o in quella principale se `into` è vuoto.
 #[tauri::command]
 pub async fn move_album(app: AppHandle, album: String, into: String) -> Res<MovedAlbum> {
     let lib = library(&app)?;
-    long(app, move |app, _| without_warming(app, &lib, || ops::move_album(&lib, &album, &into))).await
+    long(app, move |app, _| {
+        stop_warming(app);
+        ops::move_album(&lib, &album, &into)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -276,7 +286,11 @@ pub async fn history(app: AppHandle) -> Res<Vec<HistoryEntry>> {
 #[tauri::command]
 pub async fn undo(app: AppHandle, batch: i64) -> Res<UndoReport> {
     let lib = library(&app)?;
-    long(app, move |app, task| without_warming(app, &lib, || ops::undo(&lib, batch, task))).await
+    long(app, move |app, task| {
+        stop_warming(app);
+        ops::undo(&lib, batch, task)
+    })
+    .await
 }
 
 #[tauri::command]

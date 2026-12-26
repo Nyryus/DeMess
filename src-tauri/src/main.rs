@@ -6,9 +6,11 @@ mod photos;
 use demess_core::library::Library;
 use demess_core::plan::Plan;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::{Emitter, Manager};
+
+type Job = Box<dyn FnOnce() + Send>;
 
 pub struct App {
     data_dir: PathBuf,
@@ -17,11 +19,13 @@ pub struct App {
     /// Una sola operazione lunga alla volta.
     busy: Mutex<()>,
     cancel: AtomicBool,
-    /// Ferma la preparazione delle miniature quando si cambia libreria.
+    /// Ferma la preparazione delle miniature quando si cambia album.
     warm: Mutex<Arc<AtomicBool>>,
     /// Cartella passata sulla riga di comando.
     initial: Mutex<Option<PathBuf>>,
     pool: rayon::ThreadPool,
+    /// Miniature richieste e non ancora iniziate.
+    thumbs: Mutex<Vec<Job>>,
     /// Le foto in grande non fanno la fila con le miniature.
     large: rayon::ThreadPool,
 }
@@ -54,6 +58,7 @@ fn main() {
                 warm: Mutex::new(Arc::new(AtomicBool::new(false))),
                 initial: Mutex::new(folder_arg(std::env::args())),
                 pool: rayon::ThreadPoolBuilder::new().num_threads(threads).build()?,
+                thumbs: Mutex::new(vec![]),
                 large: rayon::ThreadPoolBuilder::new().num_threads(4).build()?,
             });
             Ok(())
@@ -63,8 +68,29 @@ fn main() {
             let state = app.state::<App>();
             let path = req.uri().path().to_string();
             let handle = app.clone();
-            let pool = if path.starts_with("/thumb/") { &state.pool } else { &state.large };
-            pool.spawn(move || responder.respond(photos::respond(&handle.state::<App>(), &path)));
+            let thumb = path.starts_with("/thumb/");
+            let job = move || responder.respond(photos::respond(&handle.state::<App>(), &path));
+            if !thumb {
+                return state.large.spawn(job);
+            }
+            // Prima l'ultima richiesta: dopo uno scorrimento veloce le foto sullo schermo non aspettano quelle già passate.
+            let lib = state.library.read().unwrap().clone();
+            if let Some(lib) = &lib {
+                lib.wanted.fetch_add(1, Ordering::Relaxed);
+            }
+            state.thumbs.lock().unwrap().push(Box::new(move || {
+                job();
+                if let Some(lib) = lib {
+                    lib.wanted.fetch_sub(1, Ordering::Relaxed);
+                }
+            }));
+            let handle = app.clone();
+            state.pool.spawn(move || {
+                let next = handle.state::<App>().thumbs.lock().unwrap().pop();
+                if let Some(job) = next {
+                    job();
+                }
+            });
         })
         .invoke_handler(tauri::generate_handler![
             commands::start,

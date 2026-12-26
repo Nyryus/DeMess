@@ -1,5 +1,5 @@
-# Avvia l'app compilata su una cartella di prova e controlla che legga le foto,
-# crei le miniature e le mostri davvero nella finestra.
+# Avvia l'app compilata su una cartella di prova e controlla che legga le foto, crei le miniature di quelle
+# nella cartella aperta e le mostri davvero nella finestra. Degli altri album crea solo la copertina.
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 
@@ -7,8 +7,8 @@ Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 $photos = Join-Path $env:RUNNER_TEMP "Foto"
 $colors = @()
 $green = 60
-foreach ($album in "Viaggi\2023-05 Camogli", "Natale 2022") {
-    $dir = New-Item -ItemType Directory -Force (Join-Path $photos $album)
+foreach ($group in @("", 1), @("", 2), @("Natale 2022", 3)) {
+    $dir = New-Item -ItemType Directory -Force (Join-Path $photos $group[0])
     foreach ($i in 1..6) {
         $color = [Drawing.Color]::FromArgb(40 * $i, $green, 255 - 40 * $i)
         $colors += $color
@@ -16,7 +16,7 @@ foreach ($album in "Viaggi\2023-05 Camogli", "Natale 2022") {
         $g = [Drawing.Graphics]::FromImage($bmp)
         $g.Clear($color)
         $g.Dispose()
-        $bmp.Save("$dir\IMG_2023051${i}_101010.jpg", [Drawing.Imaging.ImageFormat]::Jpeg)
+        $bmp.Save("$dir\IMG_2023051${i}_1$($group[1])1010.jpg", [Drawing.Imaging.ImageFormat]::Jpeg)
         $bmp.Dispose()
     }
     $green += 80
@@ -54,7 +54,10 @@ foreach ($i in 1..40) {
     if ($visible -ge 4) { break }
 }
 if ($thumbs -lt 12) { Find-Colors | Out-Null }
+Start-Sleep 3
+$thumbs = @(Get-ChildItem "$data\thumbs" -Recurse -Filter *.jpg -ErrorAction SilentlyContinue).Count
 Stop-Process -Id $app.Id
-"Miniature create: $thumbs su 12, visibili nella finestra: $visible"
+"Miniature create: $thumbs su 13, visibili nella finestra: $visible"
 if ($thumbs -lt 12) { throw "Mancano miniature" }
+if ($thumbs -gt 13) { throw "Create miniature di un album che non è aperto" }
 if ($visible -lt 4) { throw "Le foto non si vedono nella finestra" }

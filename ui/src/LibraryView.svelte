@@ -1,7 +1,7 @@
 <script lang="ts">
   import AlbumPicker from "./AlbumPicker.svelte";
   import { api, type Sort } from "./api";
-  import { albumTitle, count, fmtRange } from "./format";
+  import { albumTitle, count, fmtNum, fmtRange } from "./format";
   import ConvertDialog from "./ConvertDialog.svelte";
   import Folders from "./Folders.svelte";
   import Grid from "./Grid.svelte";
@@ -41,7 +41,7 @@
   }
 
   const info = $derived(store.albums.find((a) => a.path === store.album));
-  const title = $derived(store.album === null ? "Tutte le foto" : albumTitle(store.album));
+  const title = $derived(store.album === null ? "Tutte le foto" : store.album ? albumTitle(store.album) : store.rootName);
   const chosen = $derived(selected.size ? [...selected] : store.photos.map((p) => p.id));
 
   const unmessable = $derived(store.photos.filter((p) => p.meta.kind === "photo" && (!selected.size || selected.has(p.id))));
@@ -106,7 +106,7 @@
       <div class="title">
         <h1 class="clip" title={store.album ?? ""}>{title}</h1>
         <p class="dim">
-          {store.subfolders.length ? `${count(store.subfolders.length, "cartella", "cartelle")}, ` : ""}{count(store.photos.length, "elemento", "elementi")}{info?.from ? `, ${fmtRange(info.from, info.to)}` : ""}
+          {store.subfolders.length ? `${count(store.subfolders.length, "cartella", "cartelle")}, ` : ""}{store.album === "" && store.photos.length ? `${fmtNum(store.photos.length)} da ordinare` : count(store.photos.length, "elemento", "elementi")}{info?.from ? `, ${fmtRange(info.from, info.to)}` : ""}
         </p>
       </div>
       <div class="tools">

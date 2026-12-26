@@ -4,7 +4,8 @@ App Windows per mettere ordine in una grande cartella di foto.
 
 - **Una cartella è una libreria, ogni sottocartella è un album.** DeMess apre una struttura esistente così com'è e la legge soltanto: indice e miniature stanno in `%LOCALAPPDATA%\com.nyryus.demess`.
 - **Aggiungi** divide le foto in eventi in base a data e luogo, propone un album per ciascuno e spiega perché. Se aggiungi una cartella puoi anche tenere le sue sottocartelle così come sono. Ogni foto si apre in grande, e da lì si sceglie dove metterla. Le foto che ci sono già, in qualunque album, vengono segnalate e lasciate fuori, anche se il file è stato ricompresso o convertito.
-- **Cartelle dentro cartelle:** aprendone una si vedono in alto le cartelle che contiene e sotto le sue foto.
+- **Cartelle dentro cartelle:** aprendone una si vedono in alto le cartelle che contiene e sotto le sue foto. All'avvio si parte dalla cartella principale.
+- **Archivi grandi:** le miniature si preparano solo per l'album aperto, cominciando da quelle sullo schermo. Anche la prima lettura parte dall'album che stai guardando.
 - **Sposta** foto e cartelle trascinandole su un album, nella colonna di sinistra o tra le cartelle di quella aperta. Le foto vanno una sola o tutta la selezione, una cartella va con tutto quello che contiene; lasciandola sul nome della libreria, in alto a sinistra, torna nella cartella principale. Fermandosi su un album chiuso si apre, Esc lascia tutto com'era.
 - **Crea e cancella cartelle** con il tasto destro nella colonna di sinistra. Si cancella solo una cartella vuota davvero, senza nemmeno file nascosti.
 - **Unmess** trova le copie identiche e le foto simili scattate vicine nel tempo, le affianca con lo zoom sincronizzato e suggerisce quale tenere. Le scelte sui gruppi vengono ricordate per le ricerche successive. Gli scarti vanno nel Cestino di Windows; dove il Cestino non c'è, come sui dischi di rete, il file resta al suo posto.

@@ -9,12 +9,15 @@
     meta,
   }: { origin: "lib" | "plan"; id: number; hash: string; name: string; meta: Meta } = $props();
   let failed = $state(false);
+
+  /** Una miniatura uscita dallo schermo prima di arrivare non serve più: si annulla, e non fa aspettare le altre. */
+  const cancel = (img: HTMLImageElement) => () => img.removeAttribute("src");
 </script>
 
 {#if failed || meta.cloud_only}
   <span class="none">{#if meta.cloud_only}<IconCloud />{:else}<IconNoPreview />{/if}<span class="clip">{name}</span><span class="dim">{meta.cloud_only ? "solo nel cloud" : "senza anteprima"}</span></span>
 {:else}
-  <img src={photoUrl("thumb", origin, id, hash)} alt={name} draggable="false" decoding="async" loading="lazy" onerror={() => (failed = true)} />
+  <img src={photoUrl("thumb", origin, id, hash)} alt={name} draggable="false" decoding="async" loading="lazy" onerror={() => (failed = true)} {@attach cancel} />
 {/if}
 {#if meta.kind === "video"}<span class="tag"><IconVideo />Video</span>{/if}
 
