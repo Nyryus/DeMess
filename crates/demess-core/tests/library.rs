@@ -80,7 +80,10 @@ fn existing_folder_is_opened_as_is() {
     let w = world();
     let before = snapshot(&w.root);
     let lib = open(&w);
-    lib.warm_thumbnails(&task());
+    // Le miniature si preparano solo per l'album aperto.
+    lib.warm_thumbnails("Viaggi/Conero", &task()).unwrap();
+    let thumbs = walkdir::WalkDir::new(w.data.join("thumbs")).into_iter().filter(|e| e.as_ref().unwrap().file_type().is_file());
+    assert_eq!(thumbs.count(), 2);
     let albums: Vec<_> = lib.albums().into_iter().map(|a| (a.path, a.photos)).collect();
     let expect = [("", 1), ("Compleanno", 1), ("Viaggi", 0), ("Viaggi/Conero", 2), ("Vuoto", 0)];
     assert_eq!(albums, expect.map(|(a, n)| (a.to_string(), n)));
@@ -90,6 +93,21 @@ fn existing_folder_is_opened_as_is() {
     drop(lib);
     let r = Library::open(&w.root, &w.data).unwrap().scan(&task()).unwrap();
     assert_eq!((r.added, r.removed, r.total), (0, 0, 4));
+}
+
+#[test]
+fn the_open_album_is_read_first() {
+    let w = world();
+    for i in 0..300 {
+        fs::create_dir_all(w.root.join("Altro")).unwrap();
+        fs::copy(w.root.join("Compleanno/a.png"), w.root.join(format!("Altro/{i}.png"))).unwrap();
+    }
+    let lib = Library::open(&w.root, &w.data).unwrap();
+    lib.focus(Some("Viaggi/Conero"));
+    lib.scan(&task()).unwrap();
+    let first: Vec<_> = lib.list(None).into_iter().filter(|f| f.id <= 2).map(|f| f.album).collect();
+    assert_eq!(first, ["Viaggi/Conero", "Viaggi/Conero"]);
+    assert_index_matches_disk(&w, &lib);
 }
 
 #[test]

@@ -173,8 +173,14 @@ pub(crate) fn prints(lib: &Library, photos: &[Photo], phase: &'static str, task:
 /// Per ogni foto, quella della libreria che mostra la stessa immagine in un altro file.
 pub(crate) fn find(lib: &Library, new: &[Photo], task: &Task) -> Result<Vec<Option<FileRec>>> {
     let none = || Ok(vec![None; new.len()]);
-    let shelf: Vec<FileRec> =
-        lib.list(None).into_iter().filter(|f| f.meta.kind == Kind::Photo && !f.meta.cloud_only && !f.hash.is_empty()).collect();
+    // Un'impronta costa quanto una miniatura: si preparano solo quelle delle foto che la data non esclude già.
+    let mut shelf = lib.list(None);
+    shelf.retain(|f| {
+        f.meta.kind == Kind::Photo
+            && !f.meta.cloud_only
+            && !f.hash.is_empty()
+            && new.iter().any(|p| dates_agree(&p.meta, &f.meta))
+    });
     if new.is_empty() || shelf.is_empty() {
         return none();
     }

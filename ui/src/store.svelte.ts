@@ -18,17 +18,17 @@ class Store {
   root = $state<string | null>(null);
   recent = $state<string[]>([]);
   albums = $state.raw<Album[]>([]);
-  /** Album aperto; `null` per tutte le foto. */
-  album = $state<string | null>(null);
+  /** Album aperto: vuoto per la cartella principale, `null` per tutte le foto. */
+  album = $state<string | null>("");
   /** Cartelle chiuse nell'albero della colonna di sinistra. */
   closed = $state<Record<string, boolean>>({});
-  /** Le cartelle dentro l'album aperto. "Tutte le foto" e "Da ordinare" non ne mostrano. */
+  /** Le cartelle dentro quella aperta. "Tutte le foto" non ne mostra. */
   subfolders = $derived.by(() => {
-    if (!this.album) return [];
-    const prefix = `${this.album}/`;
+    if (this.album === null) return [];
+    const prefix = this.album && `${this.album}/`;
     const found = new Map<string, Subfolder & { inner: Set<string> }>();
     for (const a of this.albums) {
-      if (!a.path.startsWith(prefix)) continue;
+      if (!a.path || !a.path.startsWith(prefix)) continue;
       const [name, inner] = a.path.slice(prefix.length).split("/");
       let f = found.get(name);
       if (!f) found.set(name, (f = { path: prefix + name, name, folders: 0, items: 0, cover: null, inner: new Set() }));
@@ -99,17 +99,26 @@ class Store {
     }
   }
 
+  /** Nome della cartella principale. */
+  get rootName() {
+    return this.root?.split(/[\\/]/).filter(Boolean).at(-1) ?? this.root ?? "";
+  }
+
   async refresh() {
     this.albums = await api.albums();
     if (this.album !== null && this.album !== "" && !this.albums.some((a) => a.path === this.album)) {
-      this.album = null;
+      this.album = "";
     }
-    this.photos = await api.photos(this.album);
+    const album = this.album;
+    const photos = await api.photos(album);
+    // Nel frattempo può essere stato aperto un altro album.
+    if (this.album === album) this.photos = photos;
   }
 
   async select(album: string | null) {
     this.view = "library";
     this.album = album;
+    this.thumbs = null;
     if (album) this.reveal(album);
     const photos = await api.photos(album);
     if (this.album === album) this.photos = photos;
@@ -126,7 +135,10 @@ class Store {
       this.view = "library";
       this.plan = null;
       this.unmess = null;
-      this.album = null;
+      // Non tutte le foto: con decine di migliaia ci vorrebbe troppo.
+      this.album = "";
+      this.photos = [];
+      this.thumbs = null;
       this.recent = [this.root, ...this.recent.filter((r) => r !== this.root)];
       await this.refresh();
       return true;
@@ -136,9 +148,22 @@ class Store {
 
   async scan() {
     // La prima lettura di una cartella grande dura minuti: intanto si mostra quello che c'è già.
-    const live = setInterval(() => this.progress?.phase === "read" && this.refresh(), 4000);
+    let live = true;
+    const follow = async () => {
+      while (live) {
+        let pause = 500;
+        if (this.progress?.phase === "read") {
+          const start = performance.now();
+          await this.refresh().catch(() => {});
+          // Più l'elenco è lungo, meno spesso si aggiorna.
+          pause = Math.max(3000, 10 * (performance.now() - start));
+        }
+        await new Promise((r) => setTimeout(r, pause));
+      }
+    };
+    follow();
     const r = await this.run("Leggo la cartella", api.scan);
-    clearInterval(live);
+    live = false;
     if (!r) return;
     await this.refresh();
     if (r.errors.length) {

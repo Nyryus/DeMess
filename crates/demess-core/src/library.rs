@@ -5,19 +5,25 @@ use crate::fsx;
 use crate::geo;
 use crate::images;
 use crate::meta::{self, Kind, Meta};
-use crate::{twins, Task};
+use crate::Task;
 use anyhow::{bail, Context, Result};
 use rayon::prelude::*;
 use rusqlite::{params, Connection};
 use serde::Serialize;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, RwLock};
+use std::time::Duration;
 use walkdir::WalkDir;
 
 /// Da aumentare quando cambia il modo di leggere i metadati: l'indice viene ricostruito.
 const INDEX_VERSION: i64 = 1;
+/// Foto lette insieme durante la scansione.
+const CHUNK: usize = 256;
+/// Miniature preparate insieme: poche, per non rallentare quelle già sullo schermo.
+const WARMERS: usize = 2;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FileRec {
@@ -59,7 +65,11 @@ pub struct Library {
     pub(crate) db: Mutex<Connection>,
     pub(crate) files: RwLock<BTreeMap<i64, FileRec>>,
     dirs: RwLock<BTreeSet<String>>,
+    /// Album che si sta guardando: la scansione legge prima le sue foto.
+    focus: Mutex<Option<String>>,
     thumbs: PathBuf,
+    /// Miniature che l'interfaccia sta aspettando: finché ce ne sono, quelle in sottofondo si fermano.
+    pub wanted: AtomicUsize,
     /// Copie di lavoro delle foto aperte in un altro programma.
     pub(crate) drafts: PathBuf,
 }
@@ -205,6 +215,8 @@ impl Library {
             db: Mutex::new(db),
             files: RwLock::new(files),
             dirs: RwLock::new(dirs),
+            focus: Mutex::new(None),
+            wanted: AtomicUsize::new(0),
             thumbs: data_dir.join("thumbs"),
             drafts: data_dir.join("drafts"),
         })
@@ -217,6 +229,11 @@ impl Library {
 
     pub fn abs(&self, rel: &str) -> PathBuf {
         fsx::album_dir(&self.root, rel)
+    }
+
+    /// Dice quale album si sta guardando, anche mentre la scansione è in corso.
+    pub fn focus(&self, album: Option<&str>) {
+        *self.focus.lock().unwrap() = album.map(Into::into);
     }
 
     /// Allinea l'indice al disco, leggendo solo i file nuovi o cambiati.
@@ -233,7 +250,7 @@ impl Library {
         let known: HashMap<String, (i64, u64, i64)> =
             self.files.read().unwrap().values().map(|f| (f.rel.clone(), (f.id, f.size, f.mtime))).collect();
         let mut seen = BTreeSet::new();
-        let mut fresh = vec![];
+        let mut fresh: BTreeMap<String, Vec<(String, Found)>> = BTreeMap::new();
         for f in w.files {
             let Some(rel) = self.rel_of(&f.path) else {
                 report.errors.push(format!("nome non leggibile: {}", f.path.display()));
@@ -242,7 +259,7 @@ impl Library {
             let same = known.get(&rel).is_some_and(|k| (k.1, k.2) == (f.md.len(), mtime_ms(&f.md)));
             seen.insert(rel.clone());
             if !same {
-                fresh.push((rel, f));
+                fresh.entry(split_rel(&rel).0.into()).or_default().push((rel, f));
             }
         }
 
@@ -264,9 +281,24 @@ impl Library {
         dirs.extend(self.files.read().unwrap().values().map(|f| f.album.clone()).filter(|a| !a.is_empty()));
         *self.dirs.write().unwrap() = dirs;
 
-        let total = fresh.len() as u64;
+        let total = fresh.values().map(Vec::len).sum::<usize>() as u64;
         let done = AtomicU64::new(0);
-        for chunk in fresh.chunks(512) {
+        loop {
+            // Gruppi piccoli: chi apre un album durante la prima lettura non aspetta quelle degli altri.
+            let mut chunk = vec![];
+            while chunk.len() < CHUNK {
+                let focus = self.focus.lock().unwrap().clone().filter(|a| fresh.contains_key(a));
+                let album = focus.or_else(|| fresh.keys().next().cloned());
+                let Some(Entry::Occupied(mut next)) = album.map(|a| fresh.entry(a)) else { break };
+                let files = next.get_mut();
+                chunk.extend(files.drain(..files.len().min(CHUNK - chunk.len())));
+                if files.is_empty() {
+                    next.remove();
+                }
+            }
+            if chunk.is_empty() {
+                break;
+            }
             let read: Vec<_> = chunk
                 .par_iter()
                 .filter(|_| !task.cancelled())
@@ -458,28 +490,33 @@ impl Library {
         Ok(())
     }
 
-    /// Prepara in anticipo le miniature mancanti.
-    pub fn warm_thumbnails(&self, task: &Task) {
+    /// Prepara in anticipo le miniature mancanti di un album, dalla prima all'ultima.
+    pub fn warm_thumbnails(&self, album: &str, task: &Task) -> Result<()> {
         let todo: Vec<_> = self
-            .list(None)
+            .list(Some(album))
             .into_iter()
             .filter(|f| f.hash.len() > 2 && !f.meta.cloud_only && !self.thumb_path(&f.hash).exists())
             .collect();
         let (total, done) = (todo.len() as u64, AtomicU64::new(0));
-        todo.par_iter().filter(|_| !task.cancelled()).for_each(|f| {
-            let _ = self.thumbnail(&self.abs(&f.rel), &f.hash, &f.meta);
-            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if n.is_multiple_of(20) || n == total {
-                task.progress("thumbs", n, total);
-            }
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(WARMERS).build()?;
+        pool.install(|| {
+            todo.iter().par_bridge().for_each(|f| {
+                while self.wanted.load(Ordering::Relaxed) > 0 && !task.cancelled() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                if task.cancelled() {
+                    return;
+                }
+                let _ = self.thumbnail(&self.abs(&f.rel), &f.hash, &f.meta);
+                let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                if n.is_multiple_of(20) && !task.cancelled() {
+                    task.progress("thumbs", n, total);
+                }
+            })
         });
-        // Già che le miniature ci sono, si preparano anche le impronte per riconoscere le foto già presenti.
-        let photos: Vec<_> = self
-            .list(None)
-            .into_iter()
-            .filter(|f| f.meta.kind == Kind::Photo && !f.meta.cloud_only)
-            .map(|f| twins::Photo { path: self.abs(&f.rel), hash: f.hash, meta: f.meta })
-            .collect();
-        let _ = twins::prints(self, &photos, "thumbs", task);
+        if !task.cancelled() {
+            task.progress("thumbs", total, total);
+        }
+        Ok(())
     }
 }

@@ -110,7 +110,7 @@
 <nav class={{ dropping: drag.active }}>
   <!-- Con una cartella in mano il nome della libreria la riceve, per portarla fuori da quelle che la contengono. -->
   <button class={["root", { ready: drag.folder !== null, target: drag.target === "" }]} data-album={drag.folder !== null ? "" : undefined} onclick={openFolder} title={`${store.root}\nApri un'altra cartella`} disabled={!!store.task || locked}>
-    <IconAlbumOpen /><span class="clip">{store.root?.split(/[\\/]/).filter(Boolean).at(-1) ?? store.root}</span>
+    <IconAlbumOpen /><span class="clip">{store.rootName}</span>
     <span class="dim">Cambia</span>
   </button>
   <div class="add">
@@ -118,14 +118,13 @@
     <button onclick={() => add("files")} disabled={!!store.task || locked} title="Aggiungi singoli file"><IconAddFile />File</button>
   </div>
   <div class="fixed">
+    <button class={["row", { active: active("") }]} onclick={() => store.select("")} disabled={locked}>
+      <IconInbox /><span>Cartella principale</span>
+      {#if loose && size(loose)}<span class="num todo" title="Foto da ordinare, fuori dagli album">{fmtNum(size(loose))}</span>{/if}
+    </button>
     <button class={["row", { active: active(null) }]} onclick={() => store.select(null)} disabled={locked}>
       <IconAllPhotos /><span>Tutte le foto</span><span class="num dim">{fmtNum(total)}</span>
     </button>
-    {#if loose && size(loose)}
-      <button class={["row", { active: active("") }]} onclick={() => store.select("")} disabled={locked}>
-        <IconInbox /><span>Da ordinare</span><span class="num todo">{fmtNum(size(loose))}</span>
-      </button>
-    {/if}
     <button class={["row", { active: store.view === "history" }]} onclick={() => (store.view = "history")} disabled={locked}>
       <IconHistory /><span>Cronologia</span>
     </button>
