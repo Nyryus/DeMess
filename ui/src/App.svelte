@@ -42,7 +42,14 @@
       store.recent = s.recent;
       if (s.open) store.open(s.open);
     });
-    return () => off.forEach((p) => p.then((f) => f()));
+    // Senza rete non è un problema: si riprova più tardi.
+    const look = () => store.autoUpdate && !store.update && store.checkUpdate().catch(() => {});
+    look();
+    const timer = setInterval(look, 6 * 60 * 60 * 1000);
+    return () => {
+      clearInterval(timer);
+      off.forEach((p) => p.then((f) => f()));
+    };
   });
 
   async function openFolder() {

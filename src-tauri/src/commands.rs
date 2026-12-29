@@ -1,4 +1,5 @@
 use crate::App;
+use anyhow::Context;
 use demess_core::choices::{self, Choice};
 use demess_core::convert::{self, ConvertReport};
 use demess_core::drafts::{self, Draft};
@@ -8,6 +9,7 @@ use demess_core::plan::{self, Plan, Source};
 use demess_core::retouch::{self, RetouchReport};
 use demess_core::reveal;
 use demess_core::similar::{self, Unmess};
+use demess_core::update;
 use demess_core::viewer::{self, Viewer};
 use demess_core::{Progress, Task};
 use serde::{Deserialize, Serialize};
@@ -369,4 +371,42 @@ pub async fn reveal(app: AppHandle, rel: String) -> Res<()> {
 
 async fn show(path: PathBuf) -> Res<()> {
     tauri::async_runtime::spawn_blocking(move || reveal::show(&path)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+/// Il numero della versione più recente, se ce n'è una da installare.
+#[tauri::command]
+pub async fn check_update(app: AppHandle) -> Res<Option<String>> {
+    // In sviluppo il numero di versione non è quello vero.
+    if tauri::is_dev() {
+        return Ok(None);
+    }
+    tauri::async_runtime::spawn_blocking(move || update::check(&version(app)))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(|u| u.map(|u| u.version))
+        .map_err(msg)
+}
+
+/// Scarica la versione più recente, avvia l'installatore e chiude l'app, che poi si riapre da sola.
+/// Restituisce `false` se non è partito nulla.
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Res<bool> {
+    long(app, |app, task| {
+        let Some(found) = update::check(&version(app.clone()))? else { return Ok(false) };
+        let dir = app.state::<App>().data_dir.join("aggiornamento");
+        let Some(installer) = update::download(&found, &dir, task)? else { return Ok(false) };
+        // /P mostra solo l'avanzamento, /UPDATE lascia stare i collegamenti, /R riapre DeMess alla fine.
+        std::process::Command::new(&installer)
+            .args(["/P", "/UPDATE", "/R"])
+            .spawn()
+            .context("l'installatore non parte")?;
+        app.exit(0);
+        Ok(true)
+    })
+    .await
 }

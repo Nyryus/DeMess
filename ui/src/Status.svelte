@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api } from "./api";
-  import { fmtNum } from "./format";
+  import { fmtNum, fmtSize } from "./format";
   import { IconDone, IconStop, IconUndo, IconWarning, IconX } from "./icons";
   import { store } from "./store.svelte";
 
@@ -22,8 +22,10 @@
     trash: "Sposto nel Cestino",
     convert: "Converto e verifico",
     undo: "Annullo",
+    download: "Scarico la nuova versione",
   };
   const p = $derived(store.progress);
+  const amount = $derived(p?.phase === "download" ? fmtSize : fmtNum);
   let stopping = $state(false);
   $effect(() => {
     if (!store.task) stopping = false;
@@ -54,7 +56,7 @@
       <div class="line">
         <span class="text">{p ? (phases[p.phase] ?? store.task) : store.task}</span>
         {#if p && (p.total || p.done)}
-          <span class="num dim">{fmtNum(p.done)}{p.total ? ` di ${fmtNum(p.total)}` : ""}</span>
+          <span class="num dim">{amount(p.done)}{p.total ? ` di ${amount(p.total)}` : ""}</span>
         {/if}
         <button class="plain" disabled={stopping} onclick={() => { stopping = true; api.cancel(); }}>
           <IconStop />{stopping ? "Mi fermo" : "Interrompi"}

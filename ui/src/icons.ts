@@ -46,6 +46,7 @@ export { default as IconTrash } from "@lucide/svelte/icons/trash-2";
 export { default as IconTurnLeft } from "@lucide/svelte/icons/rotate-ccw";
 export { default as IconTurnRight } from "@lucide/svelte/icons/rotate-cw";
 export { default as IconTwist } from "@lucide/svelte/icons/chevron-down";
+export { default as IconUpdate } from "@lucide/svelte/icons/download";
 export { default as IconUndo } from "@lucide/svelte/icons/undo-2";
 export { default as IconUnmess } from "@lucide/svelte/icons/layers";
 export { default as IconVideo } from "@lucide/svelte/icons/play";

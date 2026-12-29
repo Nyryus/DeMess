@@ -23,6 +23,7 @@ pub mod reveal;
 pub mod similar;
 pub mod trash;
 mod twins;
+pub mod update;
 pub mod viewer;
 
 use serde::Serialize;
