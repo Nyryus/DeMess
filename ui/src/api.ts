@@ -204,6 +204,11 @@ export const api = {
   viewer: () => invoke<ViewerChoice>("viewer"),
   setViewer: (viewer: ViewerChoice) => invoke<void>("set_viewer", { viewer }),
   openExternal: (origin: Origin, id: number, sort: Sort) => invoke<void>("open_external", { origin, id, sort }),
+  version: () => invoke<string>("version"),
+  /** Numero della versione più recente, o `null` se quella in uso è l'ultima. */
+  checkUpdate: () => invoke<string | null>("check_update"),
+  /** Se riesce l'app si chiude e si riapre aggiornata. `false` se è stato interrotto. */
+  installUpdate: () => invoke<boolean>("install_update"),
   start: () => invoke<{ open: string | null; recent: string[] }>("start"),
   open: (path: string) => invoke<string>("open_library", { path }),
   scan: () => invoke<ScanReport>("scan"),

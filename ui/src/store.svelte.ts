@@ -59,6 +59,9 @@ class Store {
   /** Si può ritoccare con Microsoft Foto. */
   canEdit = $state(false);
   view = $state<View>("library");
+  /** Versione più recente da installare. */
+  update = $state<string | null>(null);
+  autoUpdate = $state(localStorage.getItem("autoUpdate") !== "no");
   plan = $state.raw<Plan | null>(null);
   unmess = $state.raw<Unmess | null>(null);
   unmessOptions = $state<UnmessOptions>({
@@ -97,6 +100,17 @@ class Store {
       this.task = null;
       this.progress = null;
     }
+  }
+
+  setAutoUpdate(on: boolean) {
+    this.autoUpdate = on;
+    localStorage.setItem("autoUpdate", on ? "yes" : "no");
+  }
+  async checkUpdate() {
+    this.update = await api.checkUpdate();
+  }
+  async installUpdate() {
+    await this.run("Preparo l'aggiornamento", api.installUpdate);
   }
 
   /** Nome della cartella principale. */

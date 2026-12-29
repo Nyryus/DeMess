@@ -18,7 +18,7 @@ App Windows per mettere ordine in una grande cartella di foto.
 
 ## Installare
 
-Scarica il file `.exe` dall'[ultima release](../../releases/latest) e aprilo: aggiorna anche una versione già installata. Non è firmato, quindi Windows può mostrare un avviso.
+Scarica il file `.exe` dall'[ultima release](../../releases/latest) e aprilo. Da lì in poi DeMess avvisa quando esce una versione nuova e si aggiorna da solo con un clic; l'avviso si può spegnere nelle Impostazioni. Non è firmato, quindi Windows può mostrare un avviso.
 
 Ogni unione su `main` pubblica una nuova release. L'ultimo numero della versione cresce da solo; per passare, ad esempio, da 0.1 a 0.2 si cambia `version` in `src-tauri/tauri.conf.json`. L'installatore di una pull request è allegato alla sua esecuzione del workflow [Windows](../../actions/workflows/windows.yml). È compilato con meno ottimizzazioni, per fare prima: per usare l'app ogni giorno conviene la release. Se la pull request cambia solo l'interfaccia le prove del motore non partono; se cambia solo la documentazione non parte nulla.
 

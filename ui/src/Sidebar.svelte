@@ -5,6 +5,7 @@
   import { fmtNum, leaf } from "./format";
   import { IconAddFile, IconAddFolder, IconAlbum, IconAlbumOpen, IconAllPhotos, IconHistory, IconInbox, IconSearch, IconSettings, IconTrash, IconTwist } from "./icons";
   import { store } from "./store.svelte";
+  import UpdateNotice from "./UpdateNotice.svelte";
 
   let { openFolder, add }: { openFolder: () => void; add: (kind: "files" | "folder") => void } = $props();
 
@@ -132,6 +133,7 @@
       <IconSettings /><span>Impostazioni</span>
     </button>
   </div>
+  <UpdateNotice {locked} />
   <div class="search">
     <IconSearch />
     <input type="text" placeholder="Cerca un album" aria-label="Cerca un album" bind:value={filter} />

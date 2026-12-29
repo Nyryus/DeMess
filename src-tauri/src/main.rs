@@ -123,6 +123,9 @@ fn main() {
             commands::viewer,
             commands::set_viewer,
             commands::open_external,
+            commands::version,
+            commands::check_update,
+            commands::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("avvio di DeMess non riuscito");

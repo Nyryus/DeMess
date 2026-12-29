@@ -1,6 +1,7 @@
 <script lang="ts">
   import { IconAlbum, IconAlbumOpen } from "./icons";
   import { store } from "./store.svelte";
+  import UpdateNotice from "./UpdateNotice.svelte";
   let { openFolder }: { openFolder: () => void } = $props();
 </script>
 
@@ -21,6 +22,7 @@
         {/each}
       </ul>
     {/if}
+    <UpdateNotice />
   </div>
 </div>
 
